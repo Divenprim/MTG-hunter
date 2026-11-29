@@ -1,0 +1,30 @@
+"""The goldfish dialog is wired to the pluggable simulation API."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+JS = (ROOT / "web" / "goldfish.js").read_text(encoding="utf-8")
+
+
+class TestSimulationUI(unittest.TestCase):
+    def test_engine_picker_and_cancel_button_exist(self):
+        self.assertIn('id="gf-engine"', HTML)
+        self.assertIn('id="gf-engine-info"', HTML)
+        self.assertIn('id="gf-cancel"', HTML)
+
+    def test_dialog_uses_the_new_api(self):
+        self.assertIn("/api/simulation/engines", JS)
+        self.assertIn('gfDeck.id + "/simulations"', JS)
+        self.assertIn('/api/simulations/', JS)
+
+    def test_unavailable_engine_is_disabled_not_hidden(self):
+        self.assertIn('engine.available ? "" : " disabled"', JS)
+        self.assertIn("не установлен", JS)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

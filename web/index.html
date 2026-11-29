@@ -985,7 +985,11 @@
     <button class="modal-close" id="gf-close" title="Esc">×</button>
     <h2 id="gf-title">Голдфишинг</h2>
     <div class="row tight">
-      <button id="gf-run">Прогнать 1000 раздач</button>
+      <button id="gf-run">Запустить симуляцию</button>
+      <button id="gf-cancel" class="ghost" hidden>Отменить</button>
+      <select id="gf-engine" title="Движок симуляции">
+        <option value="internal">MTG Hunter — быстрый голдфиш</option>
+      </select>
       <select id="gf-games" title="Сколько партий">
         <option value="200">200 партий</option>
         <option value="1000" selected>1000 партий</option>
@@ -997,6 +1001,7 @@
       <button id="gf-mull" class="ghost">Муллиган</button>
       <span class="meta" id="gf-handinfo"></span>
     </div>
+    <p class="meta" id="gf-engine-info"></p>
     <div id="gf-hand" class="grid"></div>
     <div id="gf-stats"></div>
   </div>

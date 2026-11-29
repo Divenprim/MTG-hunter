@@ -17,8 +17,14 @@ let gfDeck = null;
 let gfHand = [];
 let gfLibrary = [];
 let gfHandSize = 7;
+let gfEngines = [];
+let gfRunId = null;
+let gfPollTimer = null;
 
 function openGoldfish(deck) {
+  if (gfPollTimer) clearTimeout(gfPollTimer);
+  gfPollTimer = null;
+  gfRunId = null;
   gfDeck = deck;
   gfHand = [];
   gfLibrary = [];
@@ -27,7 +33,10 @@ function openGoldfish(deck) {
   $("#gf-hand").innerHTML = "";
   $("#gf-stats").innerHTML = "";
   $("#gf-handinfo").textContent = "";
+  $("#gf-run").disabled = false;
+  $("#gf-cancel").hidden = true;
   $("#gf-overlay").hidden = false;
+  gfLoadEngines();
 }
 
 /* Рука сдана из прежней колоды. Сдавать её из новой молча -- честнее, чем
@@ -38,6 +47,9 @@ function gfFollowDeck() {
 }
 
 function gfClose() {
+  if (gfPollTimer) clearTimeout(gfPollTimer);
+  gfPollTimer = null;
+  gfRunId = null;
   $("#gf-overlay").hidden = true;
   gfDeck = null;
 }
@@ -107,24 +119,130 @@ $("#gf-mull").addEventListener("click", () => {
 
 /* ------------------------------------------------------------ statistics -- */
 
+function gfEngineInfo() {
+  const id = $("#gf-engine").value;
+  const engine = gfEngines.find((item) => item.id === id);
+  if (!engine) return;
+  const detail = engine.available
+    ? ((engine.rules_engine ? "Полный rules engine" : "Быстрая эвристика") +
+      " · версия " + (engine.version || "—"))
+    : (engine.reason || "движок недоступен");
+  $("#gf-engine-info").textContent = detail;
+}
+
+async function gfLoadEngines() {
+  try {
+    const response = await api("/api/simulation/engines");
+    gfEngines = response.engines || [];
+    $("#gf-engine").innerHTML = gfEngines.map((engine) =>
+      '<option value="' + esc(engine.id) + '"' +
+      (engine.available ? "" : " disabled") + ">" +
+      esc(engine.title || engine.id) + (engine.available ? "" : " — не установлен") +
+      "</option>"
+    ).join("");
+    const first = gfEngines.find((engine) => engine.available);
+    if (first) $("#gf-engine").value = first.id;
+    gfEngineInfo();
+  } catch (error) {
+    $("#gf-engine-info").textContent = "Не удалось получить список движков";
+  }
+}
+
+$("#gf-engine").addEventListener("change", gfEngineInfo);
+
+async function gfPoll(runId) {
+  if (!gfDeck || gfRunId !== runId) return;
+  try {
+    const response = await api("/api/simulations/" + encodeURIComponent(runId));
+    const run = response.run;
+    if (run.status === "completed") {
+      gfRunId = null;
+      $("#gf-cancel").hidden = true;
+      $("#gf-run").disabled = false;
+      gfRenderSimulation(run.result);
+      return;
+    }
+    if (run.status === "failed" || run.status === "cancelled") {
+      throw new Error(run.error || (run.status === "cancelled" ? "Расчёт отменён" : "Расчёт не выполнен"));
+    }
+    $("#gf-cancel").hidden = !run.cancellable;
+    $("#gf-stats").innerHTML = '<p class="meta spinner">' +
+      (run.status === "queued" ? "в очереди…" : "движок считает…") + "</p>";
+    gfPollTimer = setTimeout(() => gfPoll(runId), 700);
+  } catch (error) {
+    gfRunId = null;
+    $("#gf-cancel").hidden = true;
+    $("#gf-run").disabled = false;
+    $("#gf-stats").innerHTML = "";
+    toast(error.message, true);
+  }
+}
+
+$("#gf-cancel").addEventListener("click", async () => {
+  if (!gfRunId) return;
+  try {
+    const response = await api("/api/simulations/" + encodeURIComponent(gfRunId) + "/cancel", {
+      method: "POST",
+    });
+    if (response.run.status !== "cancelled") toast("Движок уже запущен — остановка пока недоступна", true);
+  } catch (error) {
+    toast(error.message, true);
+  }
+});
+
 $("#gf-run").addEventListener("click", async (ev) => {
   if (!gfDeck) return;
   ev.target.disabled = true;
   $("#gf-stats").innerHTML = '<p class="meta spinner">считаю…</p>';
   try {
-    const r = await api("/api/decks/" + gfDeck.id + "/goldfish", {
+    const engine = $("#gf-engine").value || "internal";
+    const r = await api("/api/decks/" + gfDeck.id + "/simulations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ games: parseInt($("#gf-games").value, 10) }),
+      body: JSON.stringify({
+        engine,
+        games: parseInt($("#gf-games").value, 10),
+        background: engine !== "internal",
+      }),
     });
-    gfRenderStats(r.goldfish);
+    if (r.run) {
+      gfRunId = r.run.id;
+      gfPoll(gfRunId);
+      return;
+    }
+    gfRenderSimulation(r.simulation);
   } catch (e) {
     $("#gf-stats").innerHTML = "";
     toast(e.message, true);
   } finally {
-    ev.target.disabled = false;
+    if (!gfRunId) ev.target.disabled = false;
   }
 });
+
+function gfRenderSimulation(simulation) {
+  if (simulation.engine === "internal" && simulation.goldfish) {
+    gfRenderStats(simulation.goldfish);
+    return;
+  }
+  const result = simulation.simulation || {};
+  const coverage = simulation.coverage || {};
+  const turns = result.wins_by_turn || {};
+  const rows = Object.keys(turns).map((turn) =>
+    "<li>к ходу " + esc(turn) + " — <b>" + esc(turns[turn]) + "%</b></li>"
+  ).join("");
+  const unsupported = coverage.unsupported || [];
+  $("#gf-stats").innerHTML =
+    '<div class="statgrid"><div class="statbox"><h4>Движок</h4><div class="statbig">' +
+      esc(simulation.engine_title || simulation.engine) + "</div></div>" +
+    '<div class="statbox"><h4>Покрытие</h4><div class="statbig">' +
+      esc(coverage.supported_pct == null ? "—" : coverage.supported_pct + "%") +
+      "</div></div></div>" +
+    (rows ? "<h4>Вероятность победы</h4><ul>" + rows + "</ul>" :
+      '<p class="meta">Движок не вернул распределение побед по ходам.</p>') +
+    (unsupported.length ? '<div class="gfnote bad">Не поддержаны: ' +
+      unsupported.map(esc).join(", ") + "</div>" : "") +
+    '<div class="gfnote">' + (simulation.warnings || []).map(esc).join("; ") + "</div>";
+}
 
 function gfRenderStats(g) {
   const dist = g.land_distribution || {};
