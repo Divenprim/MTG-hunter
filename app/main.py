@@ -45,7 +45,10 @@ from .hunt import (
 )
 from .lineparse import ParsedLine, SetIndex, parse_line
 from .messages import drafts_for_plan
-from .simulation import SimulationRequest, default_manager as simulation_manager
+from .simulation import (
+    SimulationRequest, default_jobs as simulation_jobs,
+    default_manager as simulation_manager,
+)
 from .topdeck import Offer, Seller, TopdeckClient
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1842,6 +1845,7 @@ class SimulationIn(GoldfishIn):
     engine: str = "internal"
     opponents: int = 1
     mulligan: str = "none"
+    background: bool = False
 
 
 def _simulation_request(payload: GoldfishIn) -> SimulationRequest:
@@ -1869,14 +1873,33 @@ def decks_simulation(deck_id: str, payload: SimulationIn) -> Any:
     except DeckError as exc:
         return _deck_error(exc)
     try:
-        result = simulation_manager().run(
-            payload.engine, deck, _simulation_request(payload)
-        )
+        request = _simulation_request(payload)
+        if payload.background:
+            return {"run": simulation_jobs().submit(payload.engine, deck, request)}
+        result = simulation_manager().run(payload.engine, deck, request)
     except KeyError as exc:
         return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
     if "error" in result:
         return JSONResponse(status_code=422, content={"detail": result["error"]})
     return {"simulation": result}
+
+
+@app.get("/api/simulations/{run_id}")
+def simulation_run(run_id: str) -> Any:
+    """Poll a background simulation without holding the original request."""
+    try:
+        return {"run": simulation_jobs().get(run_id)}
+    except KeyError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+
+
+@app.post("/api/simulations/{run_id}/cancel")
+def simulation_cancel(run_id: str) -> Any:
+    """Cancel queued work; running engines advertise that they are not cancellable yet."""
+    try:
+        return {"run": simulation_jobs().cancel(run_id)}
+    except KeyError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
 
 
 @app.post("/api/decks/{deck_id}/goldfish")

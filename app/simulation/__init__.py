@@ -2,5 +2,9 @@
 
 from .manager import EngineManager, default_manager
 from .models import SimulationRequest
+from .jobs import SimulationJobManager, default_jobs
 
-__all__ = ["EngineManager", "SimulationRequest", "default_manager"]
+__all__ = [
+    "EngineManager", "SimulationJobManager", "SimulationRequest",
+    "default_jobs", "default_manager",
+]

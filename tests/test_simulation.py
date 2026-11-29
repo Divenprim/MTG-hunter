@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import unittest
+import threading
 from unittest.mock import patch
 
 from app import main
 from app.simulation import EngineManager, SimulationRequest, default_manager
 from app.simulation.engine import SimulationEngine
 from app.simulation.forge import BRIDGE_PROTOCOL, ForgeEngine
+from app.simulation.jobs import SimulationJobManager
 
 
 def deck(lands: int = 17, spells: int = 23) -> dict:
@@ -124,6 +126,55 @@ class TestForgeEngine(unittest.TestCase):
         engine = ForgeEngine(runner=lambda _request: {"protocol": 999, "result": {}})
         got = engine.simulate(deck(), SimulationRequest())
         self.assertIn("несовместимая версия", got["error"])
+
+
+class BlockingEngine(FakeEngine):
+    engine_id = "blocking"
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def simulate(self, payload, request):
+        self.started.set()
+        self.release.wait(2)
+        return {"engine": self.engine_id, "games": request.games}
+
+
+class TestSimulationJobs(unittest.TestCase):
+    def test_completed_result_can_be_polled(self):
+        jobs = SimulationJobManager(EngineManager([FakeEngine()]))
+        try:
+            submitted = jobs.submit("fake", deck(), SimulationRequest(games=13))
+            done = jobs.wait(submitted["id"], timeout=2)
+            self.assertEqual(done["status"], "completed")
+            self.assertEqual(done["result"]["games"], 13)
+            self.assertFalse(done["cancellable"])
+        finally:
+            jobs.close()
+
+    def test_running_work_is_not_falsely_reported_as_cancelled(self):
+        engine = BlockingEngine()
+        jobs = SimulationJobManager(EngineManager([engine]))
+        try:
+            submitted = jobs.submit("blocking", deck(), SimulationRequest())
+            self.assertTrue(engine.started.wait(1))
+            got = jobs.cancel(submitted["id"])
+            self.assertEqual(got["status"], "running")
+            self.assertFalse(got["cancellable"])
+            engine.release.set()
+            self.assertEqual(jobs.wait(submitted["id"], 2)["status"], "completed")
+        finally:
+            engine.release.set()
+            jobs.close()
+
+    def test_unknown_engine_is_rejected_before_queueing(self):
+        jobs = SimulationJobManager(EngineManager())
+        try:
+            with self.assertRaisesRegex(KeyError, "unknown simulation engine"):
+                jobs.submit("missing", deck(), SimulationRequest())
+        finally:
+            jobs.close()
 
 
 class TestSimulationAPI(unittest.TestCase):
