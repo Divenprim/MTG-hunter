@@ -45,6 +45,7 @@ from .hunt import (
 )
 from .lineparse import ParsedLine, SetIndex, parse_line
 from .messages import drafts_for_plan
+from .simulation import SimulationRequest, default_manager as simulation_manager
 from .topdeck import Offer, Seller, TopdeckClient
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1834,21 +1835,63 @@ class GoldfishIn(BaseModel):
     games: int = 1000
     hand_size: int = 7
     turns: int = 5
+    seed: int | None = None
 
 
-@app.post("/api/decks/{deck_id}/goldfish")
-def decks_goldfish(deck_id: str, payload: GoldfishIn) -> Any:
-    """Simulate opening hands and the first few turns."""
+class SimulationIn(GoldfishIn):
+    engine: str = "internal"
+    opponents: int = 1
+    mulligan: str = "none"
+
+
+def _simulation_request(payload: GoldfishIn) -> SimulationRequest:
+    return SimulationRequest(
+        games=payload.games,
+        hand_size=payload.hand_size,
+        turns=payload.turns,
+        seed=payload.seed,
+        opponents=getattr(payload, "opponents", 1),
+        mulligan=getattr(payload, "mulligan", "none"),
+    )
+
+
+@app.get("/api/simulation/engines")
+def simulation_engines() -> dict[str, Any]:
+    """Discover installed simulation engines and their honest limitations."""
+    return {"engines": simulation_manager().capabilities()}
+
+
+@app.post("/api/decks/{deck_id}/simulations")
+def decks_simulation(deck_id: str, payload: SimulationIn) -> Any:
+    """Run one engine through the common simulation contract."""
     try:
         deck = _deck_payload(deck_id)
     except DeckError as exc:
         return _deck_error(exc)
-    result = goldfish.simulate(
-        deck, games=payload.games, hand_size=payload.hand_size, turns=payload.turns
+    try:
+        result = simulation_manager().run(
+            payload.engine, deck, _simulation_request(payload)
+        )
+    except KeyError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+    if "error" in result:
+        return JSONResponse(status_code=422, content={"detail": result["error"]})
+    return {"simulation": result}
+
+
+@app.post("/api/decks/{deck_id}/goldfish")
+def decks_goldfish(deck_id: str, payload: GoldfishIn) -> Any:
+    """Legacy shortcut for the internal simulation engine."""
+    try:
+        deck = _deck_payload(deck_id)
+    except DeckError as exc:
+        return _deck_error(exc)
+    result = simulation_manager().run(
+        "internal", deck, _simulation_request(payload)
     )
     if "error" in result:
         return JSONResponse(status_code=422, content={"detail": result["error"]})
-    return {"goldfish": result}
+    return {"goldfish": result["goldfish"]}
 
 
 @app.post("/api/decks/{deck_id}/deal")
