@@ -1,0 +1,174 @@
+"""Adapter for the optional MTG Hunter Forge bridge.
+
+Forge is deliberately not imported into the Python process.  The GPL rules
+engine and its small bridge live in the optional Simulation Pack and exchange
+one JSON document over stdin/stdout.  Keeping that boundary explicit also
+makes engine failures and unsupported cards observable instead of letting them
+corrupt the web process.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Callable
+
+from .engine import SimulationEngine
+from .models import SimulationRequest
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_BRIDGE = ROOT / "engines" / "forge" / "mtgh-forge-bridge.jar"
+BRIDGE_PROTOCOL = 1
+
+
+class ForgeBridgeError(RuntimeError):
+    pass
+
+
+def _java_command() -> str | None:
+    configured = os.environ.get("MTGH_JAVA", "").strip()
+    if configured:
+        return configured if Path(configured).is_file() else None
+    return shutil.which("java")
+
+
+class ForgeEngine(SimulationEngine):
+    engine_id = "forge"
+    title = "Forge rules engine"
+    version = "bridge-1"
+
+    def __init__(
+        self,
+        bridge: str | os.PathLike[str] | None = None,
+        runner: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        timeout: float = 120.0,
+    ):
+        configured = os.environ.get("MTGH_FORGE_BRIDGE", "").strip()
+        self.bridge = Path(bridge or configured or DEFAULT_BRIDGE)
+        self.runner = runner
+        self.timeout = timeout
+
+    def _availability(self) -> tuple[bool, str]:
+        if self.runner is not None:
+            return True, "test bridge"
+        if not self.bridge.is_file():
+            return False, "Forge Bridge не установлен"
+        if not _java_command():
+            return False, "Java не найдена; установите Simulation Pack"
+        return True, "готов"
+
+    def capabilities(self) -> dict[str, Any]:
+        available, reason = self._availability()
+        return {
+            "id": self.engine_id,
+            "title": self.title,
+            "version": self.version,
+            "protocol": BRIDGE_PROTOCOL,
+            "available": available,
+            "reason": reason,
+            "kind": "rules",
+            "rules_engine": True,
+            "features": [
+                "rules_text", "stack", "triggers", "legal_actions",
+                "goldfish", "action_trace",
+            ],
+            "mulligans": ["none", "london"],
+            "limits": [] if available else [reason],
+        }
+
+    @staticmethod
+    def _deck_payload(deck: dict[str, Any]) -> dict[str, Any]:
+        cards = []
+        for row in deck.get("cards") or []:
+            quantity = int(row.get("quantity") or 0)
+            if quantity <= 0:
+                continue
+            card = row.get("card") or {}
+            cards.append({
+                "name": card.get("name") or row.get("name"),
+                "quantity": quantity,
+                "section": row.get("section") or "main",
+                "oracle_id": card.get("oracle_id"),
+            })
+        return {
+            "id": deck.get("id"),
+            "name": deck.get("name"),
+            "format": deck.get("format"),
+            "cards": cards,
+        }
+
+    def _subprocess_call(self, document: dict[str, Any]) -> dict[str, Any]:
+        java = _java_command()
+        if not self.bridge.is_file() or not java:
+            raise ForgeBridgeError(self._availability()[1])
+        try:
+            completed = subprocess.run(
+                [java, "-jar", str(self.bridge), "request"],
+                input=json.dumps(document, ensure_ascii=False),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=self.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ForgeBridgeError(
+                f"Forge Bridge не ответил за {self.timeout:g} с"
+            ) from exc
+        except OSError as exc:
+            raise ForgeBridgeError("не удалось запустить Forge Bridge: " + str(exc)) from exc
+        if completed.returncode:
+            detail = (completed.stderr or completed.stdout or "").strip()
+            raise ForgeBridgeError(
+                "Forge Bridge завершился с кодом %d%s"
+                % (completed.returncode, (": " + detail) if detail else "")
+            )
+        try:
+            response = json.loads(completed.stdout)
+        except (TypeError, ValueError) as exc:
+            raise ForgeBridgeError("Forge Bridge вернул не JSON") from exc
+        if not isinstance(response, dict):
+            raise ForgeBridgeError("Forge Bridge вернул неожиданный ответ")
+        return response
+
+    def _call(self, document: dict[str, Any]) -> dict[str, Any]:
+        response = self.runner(document) if self.runner else self._subprocess_call(document)
+        if not isinstance(response, dict):
+            raise ForgeBridgeError("Forge Bridge вернул неожиданный ответ")
+        if response.get("protocol") != BRIDGE_PROTOCOL:
+            raise ForgeBridgeError("несовместимая версия протокола Forge Bridge")
+        if response.get("error"):
+            raise ForgeBridgeError(str(response["error"]))
+        return response
+
+    def simulate(self, deck: dict[str, Any], request: SimulationRequest) -> dict[str, Any]:
+        available, reason = self._availability()
+        if not available:
+            return {"error": reason}
+        request = request.normalized()
+        document = {
+            "protocol": BRIDGE_PROTOCOL,
+            "method": "simulate",
+            "deck": self._deck_payload(deck),
+            "request": request.dump(),
+        }
+        try:
+            response = self._call(document)
+        except ForgeBridgeError as exc:
+            return {"error": str(exc)}
+        result = response.get("result")
+        if not isinstance(result, dict):
+            return {"error": "Forge Bridge не вернул результат симуляции"}
+        return {
+            "engine": self.engine_id,
+            "engine_title": self.title,
+            "engine_version": response.get("engine_version") or self.version,
+            "protocol": BRIDGE_PROTOCOL,
+            "request": request.dump(),
+            "coverage": response.get("coverage") or {},
+            "simulation": result,
+            "warnings": response.get("warnings") or [],
+        }

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from app import main
 from app.simulation import EngineManager, SimulationRequest, default_manager
 from app.simulation.engine import SimulationEngine
+from app.simulation.forge import BRIDGE_PROTOCOL, ForgeEngine
 
 
 def deck(lands: int = 17, spells: int = 23) -> dict:
@@ -70,6 +71,12 @@ class TestInternalEngine(unittest.TestCase):
         self.assertTrue(internal["available"])
         self.assertFalse(internal["rules_engine"])
 
+    def test_forge_is_discoverable_even_when_the_pack_is_missing(self):
+        caps = default_manager().capabilities()
+        forge = next(item for item in caps if item["id"] == "forge")
+        self.assertTrue(forge["rules_engine"])
+        self.assertIn("reason", forge)
+
     def test_seed_is_reproducible(self):
         request = SimulationRequest(games=200, seed=71)
         first = default_manager().run("internal", deck(), request)
@@ -81,6 +88,42 @@ class TestInternalEngine(unittest.TestCase):
             "internal", deck(), SimulationRequest(mulligan="london")
         )
         self.assertIn("error", got)
+
+
+class TestForgeEngine(unittest.TestCase):
+    def test_missing_pack_is_an_explicit_error(self):
+        engine = ForgeEngine(bridge="definitely-missing.jar")
+        got = engine.simulate(deck(), SimulationRequest())
+        self.assertIn("не установлен", got["error"])
+
+    def test_bridge_receives_the_engine_neutral_request(self):
+        seen = {}
+
+        def bridge(document):
+            seen.update(document)
+            return {
+                "protocol": BRIDGE_PROTOCOL,
+                "engine_version": "forge-test",
+                "coverage": {"cards": 40, "supported": 40, "unsupported": []},
+                "result": {"games": 12, "wins_by_turn": {"4": 50.0}},
+                "warnings": [],
+            }
+
+        engine = ForgeEngine(runner=bridge)
+        got = engine.simulate(
+            deck(), SimulationRequest(games=12, turns=8, seed=9, mulligan="london")
+        )
+        self.assertEqual(seen["protocol"], BRIDGE_PROTOCOL)
+        self.assertEqual(seen["method"], "simulate")
+        self.assertEqual(seen["request"]["seed"], 9)
+        self.assertEqual(sum(card["quantity"] for card in seen["deck"]["cards"]), 40)
+        self.assertEqual(got["engine_version"], "forge-test")
+        self.assertEqual(got["simulation"]["games"], 12)
+
+    def test_protocol_mismatch_is_not_accepted(self):
+        engine = ForgeEngine(runner=lambda _request: {"protocol": 999, "result": {}})
+        got = engine.simulate(deck(), SimulationRequest())
+        self.assertIn("несовместимая версия", got["error"])
 
 
 class TestSimulationAPI(unittest.TestCase):

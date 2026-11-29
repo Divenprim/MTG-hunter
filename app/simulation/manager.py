@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .engine import SimulationEngine
+from .forge import ForgeEngine
 from .internal import InternalEngine
 from .models import SimulationRequest
 
@@ -45,7 +46,7 @@ class EngineManager:
         return result
 
 
-_DEFAULT = EngineManager([InternalEngine()])
+_DEFAULT = EngineManager([InternalEngine(), ForgeEngine()])
 
 
 def default_manager() -> EngineManager:
