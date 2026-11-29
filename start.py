@@ -478,7 +478,8 @@ def ensure_lan_firewall(ssl: bool = False) -> None:
             say("[сеть] приложение на компьютере запустится, но телефон может его не увидеть.")
 
 
-def serve(host: str, port: str, ssl: bool = False) -> int:
+def serve(host: str, port: str, ssl: bool = False,
+          open_browser: bool = True) -> int:
     """Запустить сервер и открыть браузер, когда он начнёт отвечать."""
     if host == "0.0.0.0":
         ensure_lan_firewall(ssl=ssl)
@@ -492,7 +493,7 @@ def serve(host: str, port: str, ssl: bool = False) -> int:
         os.environ.setdefault("MTGH_CA_PORT", "8766")
         os.environ["MTGH_SCHEME"] = "https"
     opener = None
-    if not ssl:
+    if not ssl and open_browser:
         opener = subprocess.Popen(
             [RUNTIME_PY, os.path.join(ROOT, "open_browser.py"), port], cwd=ROOT)
     say("[run] %s://127.0.0.1:%s   (остановить — Ctrl+C)"
@@ -525,6 +526,7 @@ def main(argv: list[str]) -> int:
     host = argv[0] if argv else "127.0.0.1"
     port = argv[1] if len(argv) > 1 else "8765"
     ssl = "ssl" in argv[2:]
+    open_browser = "no-browser" not in argv[2:]
 
     if sys.version_info < MIN_PYTHON:
         say("Нужен Python %d.%d или новее, а этот — %s"
@@ -564,7 +566,7 @@ def main(argv: list[str]) -> int:
         say("[обновление] пропускаю: %s" % exc)
 
     try:
-        code = serve(host, port, ssl)
+        code = serve(host, port, ssl, open_browser=open_browser)
     except Setback as stop:
         say("")
         say("[не получилось] %s" % stop)

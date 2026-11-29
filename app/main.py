@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import os
+import secrets
 import socket
 import sys
 import threading
@@ -14,7 +16,7 @@ from collections import OrderedDict
 from dataclasses import fields as dataclass_fields, replace
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -228,6 +230,30 @@ class PurchaseOrderIn(BaseModel):
     seller_name: str
     seller_kind: str = "user"
     items: list[PurchaseOrderItemIn]
+
+
+# A deliberately small, stable contract for tools and language models.  The
+# browser API above it is allowed to grow with the interface; this facade is
+# versioned because an external client cannot follow UI refactors.
+class AgentPrepareIn(BaseModel):
+    cards: list[WantIn] = Field(default_factory=list)
+    text: str | None = None
+    deck_id: str | None = None
+    deck_url: str | None = None
+    sections: list[str] = Field(
+        default_factory=lambda: ["main", "commander", "side"])
+    filters: FiltersIn = Field(default_factory=FiltersIn)
+    strategy: str = "sellers"
+    seller_fee: int = SELLER_FEE_DEFAULT
+    use_collection: bool = True
+    skip_ordered: bool = False
+    message_template: str = "ru_polite"
+    include_candidates: bool = False
+
+
+class AgentReplanIn(ReplanIn):
+    message_template: str = "ru_polite"
+    include_candidates: bool = False
 
 
 # --------------------------------------------------------------------------- #
@@ -3233,6 +3259,329 @@ def hunt_last() -> dict[str, Any]:
     if not kept or not kept.get("answer"):
         return {"known": False}
     return {"known": True, "at": kept.get("at"), "answer": kept["answer"]}
+
+
+# --------------------------------------------------------------------------- #
+# Stable API for AI tools and other automation
+# --------------------------------------------------------------------------- #
+
+AGENT_API_PREFIX = "/api/agent/v1"
+AGENT_MAX_ROWS = 250
+
+
+def _agent_auth(
+    x_mtg_hunter_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Protect automation endpoints when the owner configured a token.
+
+    The ordinary browser API remains a local application API.  The agent
+    facade is the part people are likely to expose to another machine, so it
+    supports a deliberately simple bearer token without making localhost setup
+    harder.  Set MTGH_API_TOKEN before launch to enable it.
+    """
+    expected = os.environ.get("MTGH_API_TOKEN", "").strip()
+    if not expected:
+        return
+    bearer = ""
+    if isinstance(authorization, str) and authorization.lower().startswith("bearer "):
+        bearer = authorization[7:].strip()
+    header_token = x_mtg_hunter_token if isinstance(x_mtg_hunter_token, str) else ""
+    supplied = (header_token or bearer).strip()
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(
+            status_code=401,
+            detail="agent API token is missing or invalid",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+def _agent_source(payload: AgentPrepareIn) -> tuple[list[WantIn], dict[str, Any]]:
+    """Turn exactly one supported source into the hunt's ordinary input."""
+    sources = [
+        bool(payload.cards),
+        bool((payload.text or "").strip()),
+        bool((payload.deck_id or "").strip()),
+        bool((payload.deck_url or "").strip()),
+    ]
+    if sum(sources) != 1:
+        raise HTTPException(
+            status_code=400,
+            detail="provide exactly one of cards, text, deck_id, or deck_url",
+        )
+
+    warnings: list[str] = []
+    source: dict[str, Any]
+    if payload.cards:
+        rows = list(payload.cards)
+        source = {"kind": "cards", "rows": len(rows)}
+    elif payload.text and payload.text.strip():
+        parsed = parse_text(payload.text, "AI order")
+        warnings.extend(parsed.warnings)
+        rows = [WantIn(**entry.as_dict()) for entry in parsed.entries]
+        source = {"kind": "text", "rows": len(rows)}
+    elif payload.deck_id:
+        try:
+            deck = store().get_deck(payload.deck_id)
+        except DeckError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rows = [
+            WantIn(
+                name=row.get("name") or "",
+                quantity=int(row.get("quantity") or 1),
+                set_code=row.get("set_code"),
+                section=row.get("section") or "main",
+            )
+            for row in deck.get("cards", [])
+        ]
+        source = {
+            "kind": "saved_deck",
+            "deck_id": payload.deck_id,
+            "name": deck.get("name"),
+            "rows": len(rows),
+        }
+    else:
+        try:
+            parsed = import_from_url(payload.deck_url or "")
+        except (ImportError_, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=502, detail="deck import failed: %s" % exc) from exc
+        warnings.extend(parsed.warnings)
+        rows = [WantIn(**entry.as_dict()) for entry in parsed.entries]
+        source = {
+            "kind": "deck_url",
+            "url": payload.deck_url,
+            "name": parsed.name,
+            "format": parsed.format,
+            "rows": len(rows),
+        }
+
+    allowed = {s.strip().lower() for s in payload.sections if s.strip()}
+    rows = [row for row in rows if row.section.lower() in allowed]
+    rows = [row for row in rows if row.name.strip() and row.quantity > 0]
+    if not rows:
+        raise HTTPException(
+            status_code=400,
+            detail="the selected source has no cards in the requested sections",
+        )
+    if len(rows) > AGENT_MAX_ROWS:
+        raise HTTPException(
+            status_code=400,
+            detail="too many card rows: maximum is %d" % AGENT_MAX_ROWS,
+        )
+    source["selected_rows"] = len(rows)
+    source["sections"] = sorted(allowed)
+    source["warnings"] = warnings
+    return rows, source
+
+
+def _agent_result(
+    answer: dict[str, Any],
+    message_template: str = "ru_polite",
+    include_candidates: bool = False,
+    source: dict[str, Any] | None = None,
+    at: str | None = None,
+) -> dict[str, Any]:
+    """Compact a hunt into the pieces an automation client can act on."""
+    plan = answer.get("plan") or {"lots": [], "unfilled": []}
+    warnings: list[dict[str, Any]] = []
+    if plan.get("unfilled"):
+        warnings.append({"code": "unfilled", "items": plan["unfilled"]})
+    if plan.get("unpriced"):
+        warnings.append({"code": "unpriced", "items": plan["unpriced"]})
+    if answer.get("rejected_count"):
+        warnings.append({
+            "code": "offers_rejected",
+            "count": int(answer["rejected_count"]),
+        })
+
+    result = {
+        "api_version": "1",
+        "hunt_id": answer.get("hunt_id"),
+        "prepared_at": at or time.strftime("%Y-%m-%d %H:%M:%S"),
+        "source": source,
+        "wants": answer.get("wants") or [],
+        "plan": plan,
+        "seller_messages": drafts_for_plan(plan, message_template),
+        "shop_orders": shops.orders_for_plan(plan),
+        "warnings": warnings,
+        "review_required": True,
+        "side_effects": {
+            "performed": [
+                "read public card offers",
+                "saved the latest hunt for reuse",
+            ],
+            "not_performed": [
+                "send a message",
+                "place an order",
+                "charge money",
+                "change the collection",
+            ],
+        },
+    }
+    if include_candidates:
+        result["candidates"] = answer.get("candidates") or []
+    return result
+
+
+@app.get(AGENT_API_PREFIX + "/capabilities", tags=["AI integration"])
+def agent_capabilities() -> dict[str, Any]:
+    built = database_is_complete(DB_PATH)
+    return {
+        "service": "MTG Hunter",
+        "api_version": "1",
+        "ready": built,
+        "authentication": {
+            "required": bool(os.environ.get("MTGH_API_TOKEN", "").strip()),
+            "methods": ["Authorization: Bearer <token>",
+                        "X-MTG-Hunter-Token: <token>"],
+            "environment": "MTGH_API_TOKEN",
+        },
+        "operations": {
+            "prepare_order": AGENT_API_PREFIX + "/prepare-order",
+            "replan_order": AGENT_API_PREFIX + "/replan-order",
+            "last_order": AGENT_API_PREFIX + "/last-order",
+            "openapi": AGENT_API_PREFIX + "/openapi.json",
+        },
+        "input_sources": ["cards", "text", "deck_id", "deck_url"],
+        "strategies": ["sellers", "price"],
+        "limits": {"card_rows": AGENT_MAX_ROWS},
+        "safety": {
+            "human_review_required": True,
+            "sends_messages": False,
+            "places_orders": False,
+            "charges_money": False,
+        },
+    }
+
+
+@app.post(
+    AGENT_API_PREFIX + "/prepare-order",
+    tags=["AI integration"],
+    dependencies=[Depends(_agent_auth)],
+    response_model=None,
+)
+def agent_prepare_order(payload: AgentPrepareIn) -> Any:
+    """Prepare a purchase plan and drafts; never send or buy anything."""
+    if payload.strategy not in ("sellers", "price"):
+        raise HTTPException(status_code=400, detail="strategy must be sellers or price")
+    rows, source = _agent_source(payload)
+    answer = hunt(HuntIn(
+        wants=rows,
+        filters=payload.filters,
+        strategy=payload.strategy,
+        seller_fee=payload.seller_fee,
+        use_collection=payload.use_collection,
+        skip_ordered=payload.skip_ordered,
+    ))
+    if not isinstance(answer, dict):
+        return answer
+    return _agent_result(
+        answer,
+        message_template=payload.message_template,
+        include_candidates=payload.include_candidates,
+        source=source,
+    )
+
+
+@app.post(
+    AGENT_API_PREFIX + "/replan-order",
+    tags=["AI integration"],
+    dependencies=[Depends(_agent_auth)],
+)
+def agent_replan_order(payload: AgentReplanIn) -> dict[str, Any]:
+    """Change choices using cached offers, without querying TopDeck again."""
+    if payload.strategy not in ("sellers", "price"):
+        raise HTTPException(status_code=400, detail="strategy must be sellers or price")
+    answer = hunt_replan(ReplanIn(**payload.model_dump(
+        exclude={"message_template", "include_candidates"})))
+    return _agent_result(
+        answer,
+        message_template=payload.message_template,
+        include_candidates=payload.include_candidates,
+        source={"kind": "cached_hunt", "hunt_id": payload.hunt_id},
+    )
+
+
+@app.get(
+    AGENT_API_PREFIX + "/last-order",
+    tags=["AI integration"],
+    dependencies=[Depends(_agent_auth)],
+)
+def agent_last_order(message_template: str = "ru_polite") -> dict[str, Any]:
+    """Return the last prepared order without repeating external requests."""
+    kept = hunt_last()
+    if not kept.get("known"):
+        return {"known": False, "api_version": "1"}
+    return {
+        "known": True,
+        "result": _agent_result(
+            kept["answer"], message_template=message_template, at=kept.get("at"),
+            source={"kind": "last_hunt"},
+        ),
+    }
+
+
+@app.get(AGENT_API_PREFIX + "/openapi.json", tags=["AI integration"])
+def agent_openapi(request: Request) -> dict[str, Any]:
+    """Small OpenAPI document suitable for GPT Actions and generic agents."""
+    full = app.openapi()
+    paths = {
+        path: copy.deepcopy(value)
+        for path, value in full.get("paths", {}).items()
+        if path.startswith(AGENT_API_PREFIX)
+        and not path.endswith("/openapi.json")
+    }
+
+    # FastAPI's shared components contain models for every browser endpoint.
+    # Follow only the references reachable from agent paths (and references
+    # from those schemas) so GPT/Claude action builders receive a genuinely
+    # small contract rather than the whole internal application API.
+    all_schemas = (full.get("components", {}).get("schemas", {}) or {})
+    needed: set[str] = set()
+
+    def collect_refs(value: Any) -> None:
+        if isinstance(value, dict):
+            ref = value.get("$ref")
+            prefix = "#/components/schemas/"
+            if isinstance(ref, str) and ref.startswith(prefix):
+                needed.add(ref[len(prefix):])
+            for nested in value.values():
+                collect_refs(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                collect_refs(nested)
+
+    collect_refs(paths)
+    scanned: set[str] = set()
+    while needed - scanned:
+        name = next(iter(needed - scanned))
+        scanned.add(name)
+        collect_refs(all_schemas.get(name, {}))
+
+    schema = {
+        "openapi": full.get("openapi", "3.1.0"),
+        "info": {
+            "title": "MTG Hunter AI order preparation API",
+            "version": "1.0.0",
+            "description": (
+                "Prepare card-purchase plans and message drafts. The API never "
+                "sends messages, places orders, or charges money. Human review "
+                "is always required."
+            ),
+        },
+        "servers": [{"url": str(request.base_url).rstrip("/")}],
+        "paths": paths,
+        "components": {
+            "schemas": {
+                name: copy.deepcopy(all_schemas[name])
+                for name in sorted(needed) if name in all_schemas
+            },
+        },
+    }
+    return schema
 
 
 # One EDHREC request per commander, cached on disk for two weeks, so the client

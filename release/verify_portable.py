@@ -29,6 +29,8 @@ def run(package: Path, require_art: bool = False) -> None:
         raise SystemExit("embedded Python is missing")
     if not (package / "build_art.py").exists():
         raise SystemExit("art fingerprint builder is missing")
+    if not (package / "AI_API.md").exists():
+        raise SystemExit("AI API documentation is missing")
     if require_art and not (package / "data" / "art_hashes.sqlite").exists():
         raise SystemExit("prebuilt art fingerprint database is missing")
 

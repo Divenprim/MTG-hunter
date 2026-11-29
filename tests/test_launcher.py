@@ -104,6 +104,40 @@ class TestBatchFiles(unittest.TestCase):
         self.assertEqual(len(line), 1, "перебор питонов не нашёлся")
         self.assertLess(line[0].index('"py -3'), line[0].index('"python"'))
 
+    def test_a_ready_project_environment_needs_no_system_python(self):
+        """After the first setup, moving or reopening the project must work.
+
+        The machine can have Python only inside `.venv`; rejecting that before
+        `start.py` gets a chance to inspect it made a healthy checkout refuse
+        to launch.
+        """
+        text = raw("run.bat").decode("ascii")
+        ready = text.index('.venv\\Scripts\\python.exe')
+        system = text.index('for %%P in ("py -3.12"')
+        self.assertLess(ready, system)
+        self.assertIn('import fastapi, uvicorn', text)
+
+    def test_uv_managed_python_is_discoverable(self):
+        """uv installs may be intentionally absent from PATH and py -3.12."""
+        text = raw("run.bat").decode("ascii")
+        self.assertIn('py -V:Astral/CPython3.12', text)
+        self.assertIn('uv python find 3.12', text)
+        self.assertIn('uv python install 3.12', text)
+
+    def test_no_python_message_points_to_the_no_prerequisite_release(self):
+        text = raw("run.bat").decode("ascii").lower()
+        self.assertIn("self-contained portable release", text)
+
+    def test_api_mode_can_run_without_opening_a_browser(self):
+        batch = raw("run.bat").decode("ascii")
+        self.assertIn('"api" set "MTGH_EXTRA=no-browser"', batch)
+        self.assertIn('"api-lan" set "MTGH_HOST=0.0.0.0"', batch)
+        self.assertIn('"api-lan" if not defined MTGH_API_TOKEN', batch)
+        with io.open(os.path.join(ROOT, "start.py"), encoding="utf-8") as fh:
+            start_text = fh.read()
+        self.assertIn('open_browser = "no-browser" not in argv[2:]', start_text)
+        self.assertIn('if not ssl and open_browser:', start_text)
+
 
 class TestStartScript(unittest.TestCase):
     def setUp(self):

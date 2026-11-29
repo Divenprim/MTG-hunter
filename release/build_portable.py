@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COPY_DIRS = ("app", "web")
 COPY_FILES = (
     "start.py", "netutil.py", "build_db.py", "build_art.py", "fetch_sets.py", "make_cert.py", "open_browser.py",
-    "requirements.txt", "README.md", "LICENSE",
+    "requirements.txt", "README.md", "AI_API.md", "LICENSE",
 )
 
 LAUNCHERS = {
