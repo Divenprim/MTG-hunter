@@ -36,7 +36,9 @@ to stdout.  Diagnostic output belongs on stderr.  The request contains:
     "format": "pauper",
     "cards": [
       {"name": "Forest", "quantity": 20, "section": "main", "oracle_id": null}
-    ]
+    ],
+    "forge_dck": "[metadata]\\nName=Deck name\\n\\n[Main]\\n20 Forest\\n",
+    "export_warnings": []
   },
   "request": {
     "games": 1000,
@@ -72,3 +74,7 @@ Successful response:
 
 Every unsupported card must be named in `coverage.unsupported`.  The bridge
 must never silently treat an unsupported card as a blank card.
+
+`forge_dck` is already normalized by MTG Hunter and is the authoritative input
+for Forge.  The structured `cards` array is retained for coverage reporting
+and to avoid parsing `.dck` text merely to name unsupported cards.

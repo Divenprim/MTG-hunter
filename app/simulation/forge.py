@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .engine import SimulationEngine
+from .forge_deck import export_dck
 from .models import SimulationRequest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,11 +94,14 @@ class ForgeEngine(SimulationEngine):
                 "section": row.get("section") or "main",
                 "oracle_id": card.get("oracle_id"),
             })
+        dck, warnings = export_dck(deck)
         return {
             "id": deck.get("id"),
             "name": deck.get("name"),
             "format": deck.get("format"),
             "cards": cards,
+            "forge_dck": dck,
+            "export_warnings": warnings,
         }
 
     def _subprocess_call(self, document: dict[str, Any]) -> dict[str, Any]:

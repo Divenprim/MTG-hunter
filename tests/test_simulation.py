@@ -10,6 +10,7 @@ from app import main
 from app.simulation import EngineManager, SimulationRequest, default_manager
 from app.simulation.engine import SimulationEngine
 from app.simulation.forge import BRIDGE_PROTOCOL, ForgeEngine
+from app.simulation.forge_deck import export_dck
 from app.simulation.jobs import SimulationJobManager
 
 
@@ -119,6 +120,7 @@ class TestForgeEngine(unittest.TestCase):
         self.assertEqual(seen["method"], "simulate")
         self.assertEqual(seen["request"]["seed"], 9)
         self.assertEqual(sum(card["quantity"] for card in seen["deck"]["cards"]), 40)
+        self.assertIn("[Main]\n17 Plains\n23 Lightning Bolt", seen["deck"]["forge_dck"])
         self.assertEqual(got["engine_version"], "forge-test")
         self.assertEqual(got["simulation"]["games"], 12)
 
@@ -126,6 +128,34 @@ class TestForgeEngine(unittest.TestCase):
         engine = ForgeEngine(runner=lambda _request: {"protocol": 999, "result": {}})
         got = engine.simulate(deck(), SimulationRequest())
         self.assertIn("несовместимая версия", got["error"])
+
+
+class TestForgeDeckExport(unittest.TestCase):
+    def test_sections_and_quantities_survive_export(self):
+        payload = {
+            "name": "Test=Deck\nignored", "format": "commander",
+            "cards": [
+                {"name": "Atraxa", "quantity": 1, "section": "commander",
+                 "card": {"name": "Atraxa, Praetors' Voice"}},
+                {"name": "Forest", "quantity": 12, "section": "main",
+                 "card": {"name": "Forest"}},
+                {"name": "Negate", "quantity": 2, "section": "side",
+                 "card": {"name": "Negate"}},
+            ],
+        }
+        text, warnings = export_dck(payload)
+        self.assertIn("Name=Test-Deck ignored", text)
+        self.assertIn("[Commander]\n1 Atraxa, Praetors' Voice", text)
+        self.assertIn("[Main]\n12 Forest", text)
+        self.assertIn("[Sideboard]\n2 Negate", text)
+        self.assertEqual(warnings, [])
+
+    def test_maybe_cards_are_not_silently_played(self):
+        text, warnings = export_dck({
+            "cards": [{"name": "Black Lotus", "quantity": 1, "section": "maybe"}]
+        })
+        self.assertNotIn("Black Lotus", text)
+        self.assertIn("не участвует", warnings[0])
 
 
 class BlockingEngine(FakeEngine):
