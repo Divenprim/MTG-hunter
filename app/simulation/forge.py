@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,6 +24,7 @@ from .models import SimulationRequest
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BRIDGE = ROOT / "engines" / "forge" / "mtgh-forge-bridge.jar"
 BRIDGE_PROTOCOL = 1
+MIN_JAVA = 17
 
 
 class ForgeBridgeError(RuntimeError):
@@ -34,6 +36,25 @@ def _java_command() -> str | None:
     if configured:
         return configured if Path(configured).is_file() else None
     return shutil.which("java")
+
+
+def parse_java_major(output: str) -> int | None:
+    """Read both legacy ``1.8`` and modern ``17`` Java version strings."""
+    found = re.search(r'version\s+"([0-9]+)(?:\.([0-9]+))?', output or "", re.I)
+    if not found:
+        return None
+    first = int(found.group(1))
+    return int(found.group(2)) if first == 1 and found.group(2) else first
+
+
+def _java_major(java: str) -> int | None:
+    try:
+        completed = subprocess.run(
+            [java, "-version"], capture_output=True, text=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return parse_java_major((completed.stderr or "") + "\n" + (completed.stdout or ""))
 
 
 class ForgeEngine(SimulationEngine):
@@ -57,8 +78,14 @@ class ForgeEngine(SimulationEngine):
             return True, "test bridge"
         if not self.bridge.is_file():
             return False, "Forge Bridge не установлен"
-        if not _java_command():
+        java = _java_command()
+        if not java:
             return False, "Java не найдена; установите Simulation Pack"
+        major = _java_major(java)
+        if major is None:
+            return False, "не удалось определить версию Java"
+        if major < MIN_JAVA:
+            return False, f"нужна Java {MIN_JAVA}+, найдена Java {major}"
         return True, "готов"
 
     def capabilities(self) -> dict[str, Any]:

@@ -9,7 +9,7 @@ from unittest.mock import patch
 from app import main
 from app.simulation import EngineManager, SimulationRequest, default_manager
 from app.simulation.engine import SimulationEngine
-from app.simulation.forge import BRIDGE_PROTOCOL, ForgeEngine
+from app.simulation.forge import BRIDGE_PROTOCOL, ForgeEngine, parse_java_major
 from app.simulation.forge_deck import export_dck
 from app.simulation.jobs import SimulationJobManager
 
@@ -94,6 +94,12 @@ class TestInternalEngine(unittest.TestCase):
 
 
 class TestForgeEngine(unittest.TestCase):
+    def test_java_version_parser_understands_old_and_new_formats(self):
+        self.assertEqual(parse_java_major('java version "1.8.0_401"'), 8)
+        self.assertEqual(parse_java_major('openjdk version "17.0.12"'), 17)
+        self.assertEqual(parse_java_major('openjdk version "21"'), 21)
+        self.assertIsNone(parse_java_major("not java output"))
+
     def test_missing_pack_is_an_explicit_error(self):
         engine = ForgeEngine(bridge="definitely-missing.jar")
         got = engine.simulate(deck(), SimulationRequest())
