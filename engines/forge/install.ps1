@@ -44,7 +44,7 @@ try {
     $ForgeJar = Get-ChildItem $ForgeExtract -Filter "forge-gui-desktop-*-jar-with-dependencies.jar" | Select-Object -First 1
     if (-not $ForgeJar) { throw "Forge desktop jar is missing from the release" }
 
-    & (Join-Path $BridgeRoot "build.ps1") -JavaHome $JdkHome.FullName -Output (Join-Path $Staging "mtgh-forge-bridge.jar")
+    & (Join-Path $BridgeRoot "build.ps1") -JavaHome $JdkHome.FullName -Output (Join-Path $Staging "mtgh-forge-bridge.jar") -ForgeJar $ForgeJar.FullName
 
     if ($Force) {
         foreach ($Target in @($RuntimeTarget, $ForgeTarget, $BridgeTarget)) {

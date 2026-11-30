@@ -1,6 +1,7 @@
 param(
     [string]$JavaHome = $env:JAVA_HOME,
-    [string]$Output = ""
+    [string]$Output = "",
+    [string]$ForgeJar = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,12 +13,20 @@ $Javac = if ($JavaHome) { Join-Path $JavaHome "bin\javac.exe" } else { "javac" }
 $Jar = if ($JavaHome) { Join-Path $JavaHome "bin\jar.exe" } else { "jar" }
 $Build = Join-Path $BridgeRoot "build"
 $Classes = Join-Path $Build "classes"
+if (Test-Path -LiteralPath $Classes) {
+    Remove-Item -LiteralPath $Classes -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $Classes | Out-Null
 
 $Sources = Get-ChildItem (Join-Path $BridgeRoot "src\main\java") -Recurse -Filter *.java | ForEach-Object FullName
+$CompileArgs = @("-source", "17", "-target", "17", "-encoding", "UTF-8", "-d", $Classes)
+if ($ForgeJar) {
+    $Sources += Get-ChildItem (Join-Path $BridgeRoot "src\forge\java") -Recurse -Filter *.java | ForEach-Object FullName
+    $CompileArgs += @("-cp", $ForgeJar)
+}
 # -source/-target avoids a javac ct.sym close failure seen on some locked-down
 # Windows hosts while still producing Java 17 bytecode.
-& $Javac -source 17 -target 17 -encoding UTF-8 -d $Classes $Sources
+& $Javac @CompileArgs $Sources
 if ($LASTEXITCODE -ne 0) { throw "javac failed with exit code $LASTEXITCODE" }
 
 $Manifest = Join-Path $Build "MANIFEST.MF"

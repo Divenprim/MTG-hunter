@@ -9,8 +9,9 @@ $Jar = Join-Path $JavaHome "bin\jar.exe"
 $Build = Join-Path $BridgeRoot "build\test"
 $Classes = Join-Path $Build "classes"
 New-Item -ItemType Directory -Force -Path $Classes | Out-Null
+$Bridge = Join-Path $Build "mtgh-forge-bridge.jar"
 
-& (Join-Path $BridgeRoot "build.ps1") -JavaHome $JavaHome
+& (Join-Path $BridgeRoot "build.ps1") -JavaHome $JavaHome -Output $Bridge
 & $Javac -source 17 -target 17 -encoding UTF-8 -d $Classes (Join-Path $BridgeRoot "src\test\java\mtgh\forgebridge\FakeForge.java")
 if ($LASTEXITCODE -ne 0) { throw "fixture compilation failed" }
 $FixtureManifest = Join-Path $Build "MANIFEST.MF"
@@ -35,7 +36,7 @@ $Request = @{
 $PreviousForge = $env:MTGH_FORGE_JAR
 try {
     $env:MTGH_FORGE_JAR = $Fixture
-    $Response = $Request | & $Java -jar (Join-Path $RepoRoot "engines\forge\mtgh-forge-bridge.jar") request | ConvertFrom-Json
+    $Response = $Request | & $Java -jar $Bridge request | ConvertFrom-Json
 } finally {
     $env:MTGH_FORGE_JAR = $PreviousForge
 }

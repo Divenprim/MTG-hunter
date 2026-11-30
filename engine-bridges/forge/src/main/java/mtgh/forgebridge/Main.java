@@ -240,11 +240,11 @@ public final class Main {
         return "[metadata]\nName=MTG Hunter Goldfish\n\n[Main]\n60 Wastes\n";
     }
 
-    private static double percentage(int value, int total) {
+    static double percentage(int value, int total) {
         return total == 0 ? 0.0 : Math.round(value * 10000.0 / total) / 100.0;
     }
 
-    private static Map<String, Object> wilson(int successes, int total) {
+    static Map<String, Object> wilson(int successes, int total) {
         if (total <= 0) return Map.of("lower", 0.0, "upper", 100.0);
         double z = 1.959963984540054;
         double n = total;
@@ -306,7 +306,7 @@ public final class Main {
         return result;
     }
 
-    private static Map<String, Object> cumulativeWins(List<Integer> turns, int games) {
+    static Map<String, Object> cumulativeWins(List<Integer> turns, int games) {
         Map<Integer, Integer> exact = new TreeMap<>();
         for (int turn : turns) exact.put(turn, exact.getOrDefault(turn, 0) + 1);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -318,7 +318,7 @@ public final class Main {
         return result;
     }
 
-    private static Map<String, Object> turnDistribution(List<Integer> turns) {
+    static Map<String, Object> turnDistribution(List<Integer> turns) {
         Map<Integer, Integer> exact = new TreeMap<>();
         for (int turn : turns) exact.put(turn, exact.getOrDefault(turn, 0) + 1);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -328,7 +328,7 @@ public final class Main {
         return result;
     }
 
-    private static Object median(List<Integer> values) {
+    static Object median(List<Integer> values) {
         if (values.isEmpty()) return null;
         List<Integer> sorted = new ArrayList<>(values);
         Collections.sort(sorted);
@@ -337,14 +337,18 @@ public final class Main {
         return (sorted.get(middle - 1) + sorted.get(middle)) / 2.0;
     }
 
-    private static Object average(List<Integer> values) {
+    static Object average(List<Integer> values) {
         if (values.isEmpty()) return null;
         long total = 0;
         for (int value : values) total += value;
         return Math.round(total * 100.0 / values.size()) / 100.0;
     }
 
-    private static void deleteTree(Path root) {
+    static List<String> unsupportedNames(String output) {
+        return matches(UNSUPPORTED, output);
+    }
+
+    static void deleteTree(Path root) {
         if (root == null) return;
         try (var paths = Files.walk(root)) {
             paths.sorted((a, b) -> b.compareTo(a)).forEach(path -> { try { Files.deleteIfExists(path); } catch (IOException ignored) {} });
