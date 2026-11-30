@@ -15,6 +15,7 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn('id="gf-engine"', HTML)
         self.assertIn('id="gf-engine-info"', HTML)
         self.assertIn('id="gf-cancel"', HTML)
+        self.assertIn('id="gf-seed"', HTML)
 
     def test_dialog_uses_the_new_api(self):
         self.assertIn("/api/simulation/engines", JS)
@@ -24,6 +25,11 @@ class TestSimulationUI(unittest.TestCase):
     def test_unavailable_engine_is_disabled_not_hidden(self):
         self.assertIn('engine.available ? "" : " disabled"', JS)
         self.assertIn("не установлен", JS)
+
+    def test_rules_result_is_rendered_with_real_forge_fields(self):
+        for field in ("win_rate", "games_completed", "duration_ms", "engine_version", "result.seed"):
+            self.assertIn(field, JS)
+        self.assertIn("recommended_games", JS)
 
 
 if __name__ == "__main__":

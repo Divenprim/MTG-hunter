@@ -63,7 +63,7 @@ public final class Main {
 
         int games = Math.max(1, Math.min(20000, integer(options.get("games"), 1)));
         long seed = longNumber(options.get("seed"), System.nanoTime());
-        String format = forgeFormat(text(deck.get("format")));
+        String format = forgeGameType(text(deck.get("format")));
         int gameTimeout = Math.max(5, Math.min(600, integer(options.get("game_timeout"), 120)));
         long processTimeout = Math.max(30L, Math.min(86400L, (long) gameTimeout * games + 30L));
 
@@ -72,7 +72,7 @@ public final class Main {
         try {
             Files.writeString(temporary.resolve("candidate.dck"), dck, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            Files.writeString(temporary.resolve("goldfish.dck"), passiveDeck(), StandardCharsets.UTF_8,
+            Files.writeString(temporary.resolve("goldfish.dck"), passiveDeck(format), StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 
             List<String> command = new ArrayList<>();
@@ -127,7 +127,9 @@ public final class Main {
             result.put("win_rate", percentage(wins, completedGames));
             result.put("seed", seed);
             result.put("duration_ms", Duration.ofNanos(System.nanoTime() - started).toMillis());
-            result.put("opponent", "goldfish-60-wastes");
+            result.put("game_type", format);
+            result.put("opponent", "Commander".equals(format)
+                    ? "goldfish-kozilek-99-wastes" : "goldfish-60-wastes");
             result.put("wins_by_turn", Map.of());
             result.put("traces", List.of());
 
@@ -136,7 +138,7 @@ public final class Main {
             response.put("engine_version", forgeVersion(forge));
             response.put("coverage", coverage);
             response.put("result", result);
-            response.put("warnings", warnings(options, deck));
+            response.put("warnings", warnings(options, deck, format));
             return response;
         } finally {
             deleteTree(temporary);
@@ -159,13 +161,13 @@ public final class Main {
         return result;
     }
 
-    private static List<String> warnings(Map<String, Object> options, Map<String, Object> deck) {
+    private static List<String> warnings(Map<String, Object> options, Map<String, Object> deck, String gameType) {
         List<String> result = new ArrayList<>();
         result.add("Forge CLI reports game winners but not the winning turn or action trace");
-        result.add("Goldfish opponent is an AI-controlled 60 Wastes deck and can still take game actions");
-        result.add("Requested hand_size and turns are not enforced by the Forge CLI adapter");
+        result.add("Goldfish opponent is an AI-controlled " + ("Commander".equals(gameType)
+                ? "Kozilek plus 99 Wastes deck" : "60 Wastes deck") + " and can still take game actions");
+        result.add("Requested hand_size, turns and mulligan are not enforced by the Forge CLI adapter");
         if (integer(options.get("opponents"), 1) != 1) result.add("Forge CLI goldfish currently supports exactly one opponent");
-        if (!"none".equals(text(options.get("mulligan")))) result.add("Mulligan option is controlled by Forge rules, not the requested bridge value");
         result.addAll(strings(deck.get("export_warnings")));
         return result;
     }
@@ -207,14 +209,20 @@ public final class Main {
         return version.find() ? "forge-" + version.group(1) : "forge-cli";
     }
 
-    private static String forgeFormat(String value) {
-        if (value == null || value.isBlank()) return "Constructed";
-        String clean = value.replaceAll("[^A-Za-z]", "");
-        if (clean.isEmpty()) return "Constructed";
-        return Character.toUpperCase(clean.charAt(0)) + clean.substring(1).toLowerCase(Locale.ROOT);
+    private static String forgeGameType(String value) throws BridgeException {
+        String format = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
+        if ("commander".equals(format) || "edh".equals(format)) return "Commander";
+        if (format.isEmpty() || List.of(
+                "constructed", "standard", "pioneer", "modern", "legacy", "vintage", "pauper"
+        ).contains(format)) return "Constructed";
+        throw new BridgeException("Forge goldfish does not support deck format: " + value);
     }
 
-    private static String passiveDeck() {
+    private static String passiveDeck(String gameType) {
+        if ("Commander".equals(gameType)) {
+            return "[metadata]\nName=MTG Hunter Commander Goldfish\n"
+                    + "Deck Type=Commander\n\n[Commander]\n1 Kozilek, the Great Distortion\n\n[Main]\n99 Wastes\n";
+        }
         return "[metadata]\nName=MTG Hunter Goldfish\n\n[Main]\n60 Wastes\n";
     }
 

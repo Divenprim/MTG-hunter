@@ -108,10 +108,16 @@ class ForgeEngine(SimulationEngine):
                 "rules_text", "stack", "triggers", "goldfish",
                 "seeded_runs", "win_rate",
             ],
-            "mulligans": ["none", "london"],
+            "mulligans": ["forge-default"],
+            "formats": [
+                "standard", "pioneer", "modern", "legacy", "vintage",
+                "pauper", "commander",
+            ],
+            "recommended_games": 10,
+            "max_games": 20000,
             "limits": ([
                 "Forge CLI не сообщает ход победы и трассу действий",
-                "параметры hand_size и turns пока не управляют Forge",
+                "hand_size, turns и mulligan пока определяются самим Forge",
             ] if available else [reason]),
         }
 

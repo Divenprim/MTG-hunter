@@ -125,9 +125,21 @@ function gfEngineInfo() {
   if (!engine) return;
   const detail = engine.available
     ? ((engine.rules_engine ? "Полный rules engine" : "Быстрая эвристика") +
-      " · версия " + (engine.version || "—"))
+      " · версия " + (engine.version || "—") +
+      ((engine.limits || []).length ? " · " + engine.limits.join("; ") : ""))
     : (engine.reason || "движок недоступен");
   $("#gf-engine-info").textContent = detail;
+}
+
+function gfConfigureGames() {
+  const engine = gfEngines.find((item) => item.id === $("#gf-engine").value);
+  const rules = engine && engine.rules_engine;
+  const choices = rules ? [1, 5, 10, 25, 50] : [200, 1000, 5000];
+  const selected = rules ? (engine.recommended_games || 10) : 1000;
+  $("#gf-games").innerHTML = choices.map((games) =>
+    '<option value="' + games + '"' + (games === selected ? " selected" : "") + ">" +
+    games + " " + (games === 1 ? "партия" : "партий") + "</option>"
+  ).join("");
 }
 
 async function gfLoadEngines() {
@@ -142,13 +154,17 @@ async function gfLoadEngines() {
     ).join("");
     const first = gfEngines.find((engine) => engine.available);
     if (first) $("#gf-engine").value = first.id;
+    gfConfigureGames();
     gfEngineInfo();
   } catch (error) {
     $("#gf-engine-info").textContent = "Не удалось получить список движков";
   }
 }
 
-$("#gf-engine").addEventListener("change", gfEngineInfo);
+$("#gf-engine").addEventListener("change", () => {
+  gfConfigureGames();
+  gfEngineInfo();
+});
 
 async function gfPoll(runId) {
   if (!gfDeck || gfRunId !== runId) return;
@@ -196,12 +212,14 @@ $("#gf-run").addEventListener("click", async (ev) => {
   $("#gf-stats").innerHTML = '<p class="meta spinner">считаю…</p>';
   try {
     const engine = $("#gf-engine").value || "internal";
+    const seedValue = $("#gf-seed").value.trim();
     const r = await api("/api/decks/" + gfDeck.id + "/simulations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         engine,
         games: parseInt($("#gf-games").value, 10),
+        seed: seedValue === "" ? null : parseInt(seedValue, 10),
         background: engine !== "internal",
       }),
     });
@@ -231,17 +249,34 @@ function gfRenderSimulation(simulation) {
     "<li>к ходу " + esc(turn) + " — <b>" + esc(turns[turn]) + "%</b></li>"
   ).join("");
   const unsupported = coverage.unsupported || [];
+  const completed = result.games_completed == null ? result.games : result.games_completed;
+  const duration = result.duration_ms == null ? "—" :
+    (result.duration_ms < 1000 ? result.duration_ms + " мс" : (result.duration_ms / 1000).toFixed(1) + " с");
+  const summary = result.win_rate == null ? "—" : result.win_rate + "%";
   $("#gf-stats").innerHTML =
     '<div class="statgrid"><div class="statbox"><h4>Движок</h4><div class="statbig">' +
-      esc(simulation.engine_title || simulation.engine) + "</div></div>" +
+      esc(simulation.engine_title || simulation.engine) +
+      '</div><div class="meta">' + esc(simulation.engine_version || "—") + "</div></div>" +
+    '<div class="statbox"><h4>Победы</h4><div class="statbig">' + esc(summary) +
+      '</div><div class="meta">' + esc(result.wins == null ? "—" : result.wins) + " побед · " +
+      esc(result.losses == null ? "—" : result.losses) + " поражений · " +
+      esc(result.draws == null ? "—" : result.draws) + " ничьих</div></div>" +
+    '<div class="statbox"><h4>Сыграно</h4><div class="statbig">' + esc(completed == null ? "—" : completed) +
+      '</div><div class="meta">из ' + esc(result.games == null ? "—" : result.games) +
+      " · " + esc(duration) + "</div></div>" +
     '<div class="statbox"><h4>Покрытие</h4><div class="statbig">' +
       esc(coverage.supported_pct == null ? "—" : coverage.supported_pct + "%") +
-      "</div></div></div>" +
+      '</div><div class="meta">' + esc(coverage.supported == null ? "—" : coverage.supported) +
+      " из " + esc(coverage.cards == null ? "—" : coverage.cards) + " экземпляров</div></div>" +
+    '<div class="statbox"><h4>Повтор прогона</h4><div class="statbig">seed ' +
+      esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
+      esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
     (rows ? "<h4>Вероятность победы</h4><ul>" + rows + "</ul>" :
       '<p class="meta">Движок не вернул распределение побед по ходам.</p>') +
     (unsupported.length ? '<div class="gfnote bad">Не поддержаны: ' +
       unsupported.map(esc).join(", ") + "</div>" : "") +
-    '<div class="gfnote">' + (simulation.warnings || []).map(esc).join("; ") + "</div>";
+    ((simulation.warnings || []).length ? '<div class="gfnote"><b>Ограничения прогона:</b><ul><li>' +
+      (simulation.warnings || []).map(esc).join("</li><li>") + "</li></ul></div>" : "");
 }
 
 function gfRenderStats(g) {
