@@ -8,10 +8,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,6 +26,8 @@ public final class Main {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern UNSUPPORTED = Pattern.compile(
             "An unsupported card was requested: \\\"(.+?)\\\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TURN = Pattern.compile(
+            "Game Outcome: Turn (\\d+)", Pattern.CASE_INSENSITIVE);
 
     private Main() {}
 
@@ -107,13 +111,19 @@ public final class Main {
                 throw new BridgeException("Forge does not support these cards: " + String.join(", ", unsupported));
             }
 
-            int wins = 0, losses = 0, draws = 0;
+            List<Integer> observedTurns = integerMatches(TURN, output);
+            List<Integer> winningTurns = new ArrayList<>();
+            int wins = 0, losses = 0, draws = 0, gameIndex = 0;
             Matcher matcher = RESULT.matcher(output);
             while (matcher.find()) {
                 String winner = matcher.group(1);
                 if (winner == null) draws++;
-                else if (winner.startsWith("Ai(1)-")) wins++;
+                else if (winner.startsWith("Ai(1)-")) {
+                    wins++;
+                    if (gameIndex < observedTurns.size()) winningTurns.add(observedTurns.get(gameIndex));
+                }
                 else losses++;
+                gameIndex++;
             }
             int completedGames = wins + losses + draws;
             if (completedGames == 0) throw new BridgeException("Forge returned no game results: " + tail(output));
@@ -130,7 +140,10 @@ public final class Main {
             result.put("game_type", format);
             result.put("opponent", "Commander".equals(format)
                     ? "goldfish-kozilek-99-wastes" : "goldfish-60-wastes");
-            result.put("wins_by_turn", Map.of());
+            result.put("wins_by_turn", cumulativeWins(winningTurns, completedGames));
+            result.put("win_turn_distribution", turnDistribution(winningTurns));
+            result.put("median_win_turn", median(winningTurns));
+            result.put("average_win_turn", average(winningTurns));
             result.put("traces", List.of());
 
             Map<String, Object> coverage = coverage(deck);
@@ -163,7 +176,7 @@ public final class Main {
 
     private static List<String> warnings(Map<String, Object> options, Map<String, Object> deck, String gameType) {
         List<String> result = new ArrayList<>();
-        result.add("Forge CLI reports game winners but not the winning turn or action trace");
+        result.add("Forge CLI reports the winning turn but not an action trace");
         result.add("Goldfish opponent is an AI-controlled " + ("Commander".equals(gameType)
                 ? "Kozilek plus 99 Wastes deck" : "60 Wastes deck") + " and can still take game actions");
         result.add("Requested hand_size, turns and mulligan are not enforced by the Forge CLI adapter");
@@ -269,6 +282,51 @@ public final class Main {
         Matcher matcher = pattern.matcher(value == null ? "" : value);
         while (matcher.find()) if (!result.contains(matcher.group(1))) result.add(matcher.group(1));
         return result;
+    }
+
+    private static List<Integer> integerMatches(Pattern pattern, String value) {
+        List<Integer> result = new ArrayList<>();
+        Matcher matcher = pattern.matcher(value == null ? "" : value);
+        while (matcher.find()) result.add(Integer.parseInt(matcher.group(1)));
+        return result;
+    }
+
+    private static Map<String, Object> cumulativeWins(List<Integer> turns, int games) {
+        Map<Integer, Integer> exact = new TreeMap<>();
+        for (int turn : turns) exact.put(turn, exact.getOrDefault(turn, 0) + 1);
+        Map<String, Object> result = new LinkedHashMap<>();
+        int cumulative = 0;
+        for (Map.Entry<Integer, Integer> entry : exact.entrySet()) {
+            cumulative += entry.getValue();
+            result.put(String.valueOf(entry.getKey()), percentage(cumulative, games));
+        }
+        return result;
+    }
+
+    private static Map<String, Object> turnDistribution(List<Integer> turns) {
+        Map<Integer, Integer> exact = new TreeMap<>();
+        for (int turn : turns) exact.put(turn, exact.getOrDefault(turn, 0) + 1);
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<Integer, Integer> entry : exact.entrySet()) {
+            result.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        return result;
+    }
+
+    private static Object median(List<Integer> values) {
+        if (values.isEmpty()) return null;
+        List<Integer> sorted = new ArrayList<>(values);
+        Collections.sort(sorted);
+        int middle = sorted.size() / 2;
+        if (sorted.size() % 2 == 1) return sorted.get(middle);
+        return (sorted.get(middle - 1) + sorted.get(middle)) / 2.0;
+    }
+
+    private static Object average(List<Integer> values) {
+        if (values.isEmpty()) return null;
+        long total = 0;
+        for (int value : values) total += value;
+        return Math.round(total * 100.0 / values.size()) / 100.0;
     }
 
     private static void deleteTree(Path root) {

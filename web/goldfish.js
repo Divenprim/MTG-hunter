@@ -359,7 +359,8 @@ function gfRenderSimulation(simulation) {
     '<div class="statbox"><h4>Победы</h4><div class="statbig">' + esc(summary) +
       '</div><div class="meta">' + esc(result.wins == null ? "—" : result.wins) + " побед · " +
       esc(result.losses == null ? "—" : result.losses) + " поражений · " +
-      esc(result.draws == null ? "—" : result.draws) + " ничьих</div></div>" +
+      esc(result.draws == null ? "—" : result.draws) + " ничьих · медианный ход " +
+      esc(result.median_win_turn == null ? "—" : result.median_win_turn) + "</div></div>" +
     '<div class="statbox"><h4>Сыграно</h4><div class="statbig">' + esc(completed == null ? "—" : completed) +
       '</div><div class="meta">из ' + esc(result.games == null ? "—" : result.games) +
       " · " + esc(duration) + "</div></div>" +
