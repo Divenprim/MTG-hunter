@@ -20,6 +20,18 @@ advertising the engine as available; an older system Java is not used as a
 silent fallback.  The future Simulation Pack will carry its own Java 17+
 runtime and set `MTGH_JAVA` in its launcher.
 
+On Windows the complete pack can be installed without a preinstalled JDK or
+Maven:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File engines\forge\install.ps1
+```
+
+The installer downloads checksum-pinned Temurin JDK 17 and Forge 2.0.16,
+builds the dependency-free bridge, and keeps everything below this directory.
+It does not change the registry, system Java, or `PATH`. Use `-Force` only when
+you intentionally want to replace an existing pack.
+
 ## Protocol v1
 
 The process is called as:

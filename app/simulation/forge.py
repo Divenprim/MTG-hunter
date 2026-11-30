@@ -23,6 +23,9 @@ from .models import SimulationRequest
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BRIDGE = ROOT / "engines" / "forge" / "mtgh-forge-bridge.jar"
+PORTABLE_JAVA = ROOT / "engines" / "forge" / "runtime" / "bin" / (
+    "java.exe" if os.name == "nt" else "java"
+)
 BRIDGE_PROTOCOL = 1
 MIN_JAVA = 17
 
@@ -35,6 +38,8 @@ def _java_command() -> str | None:
     configured = os.environ.get("MTGH_JAVA", "").strip()
     if configured:
         return configured if Path(configured).is_file() else None
+    if PORTABLE_JAVA.is_file():
+        return str(PORTABLE_JAVA)
     return shutil.which("java")
 
 
@@ -100,11 +105,14 @@ class ForgeEngine(SimulationEngine):
             "kind": "rules",
             "rules_engine": True,
             "features": [
-                "rules_text", "stack", "triggers", "legal_actions",
-                "goldfish", "action_trace",
+                "rules_text", "stack", "triggers", "goldfish",
+                "seeded_runs", "win_rate",
             ],
             "mulligans": ["none", "london"],
-            "limits": [] if available else [reason],
+            "limits": ([
+                "Forge CLI не сообщает ход победы и трассу действий",
+                "параметры hand_size и turns пока не управляют Forge",
+            ] if available else [reason]),
         }
 
     @staticmethod

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import unittest
 import threading
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from app import main
 from app.simulation import EngineManager, SimulationRequest, default_manager
 from app.simulation.engine import SimulationEngine
 from app.simulation.forge import BRIDGE_PROTOCOL, ForgeEngine, parse_java_major
+from app.simulation import forge as forge_module
 from app.simulation.forge_deck import export_dck
 from app.simulation.jobs import SimulationJobManager
 
@@ -104,6 +107,15 @@ class TestForgeEngine(unittest.TestCase):
         engine = ForgeEngine(bridge="definitely-missing.jar")
         got = engine.simulate(deck(), SimulationRequest())
         self.assertIn("не установлен", got["error"])
+
+    def test_pack_java_is_used_without_system_java(self):
+        with tempfile.TemporaryDirectory() as folder:
+            portable = Path(folder) / "java.exe"
+            portable.touch()
+            with patch.object(forge_module, "PORTABLE_JAVA", portable), \
+                    patch.dict("os.environ", {}, clear=True), \
+                    patch.object(forge_module.shutil, "which", return_value=None):
+                self.assertEqual(forge_module._java_command(), str(portable))
 
     def test_bridge_receives_the_engine_neutral_request(self):
         seen = {}
