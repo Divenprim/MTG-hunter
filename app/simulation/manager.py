@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from .engine import SimulationEngine
 from .forge import ForgeEngine
@@ -40,10 +40,11 @@ class EngineManager:
         engine_id: str,
         deck: dict[str, Any],
         request: SimulationRequest,
+        progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         engine = self.get(engine_id)
         validation = engine.validate_deck(deck)
-        result = engine.simulate(deck, request)
+        result = engine.simulate_with_progress(deck, request, progress)
         if "error" not in result:
             result["deck_validation"] = validation
         return result

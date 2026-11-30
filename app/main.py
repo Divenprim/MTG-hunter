@@ -1928,7 +1928,7 @@ def simulation_run(run_id: str) -> Any:
 
 @app.post("/api/simulations/{run_id}/cancel")
 def simulation_cancel(run_id: str) -> Any:
-    """Cancel queued work; running engines advertise that they are not cancellable yet."""
+    """Cancel queued work or stop an external engine that supports interruption."""
     try:
         return {"run": simulation_jobs().cancel(run_id)}
     except KeyError as exc:

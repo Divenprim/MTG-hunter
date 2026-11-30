@@ -37,6 +37,9 @@ class SimulationJob:
     finished_at: str | None = None
     result: dict[str, Any] | None = None
     error: str | None = None
+    progress: dict[str, Any] | None = None
+    cancel_supported: bool = False
+    cancel_requested: bool = field(default=False, repr=False)
     future: Future | None = field(default=None, repr=False)
 
     def snapshot(self) -> dict[str, Any]:
@@ -52,10 +55,10 @@ class SimulationJob:
             "finished_at": self.finished_at,
             "result": self.result,
             "error": self.error,
-            # A running external process needs cooperative cancellation from
-            # its adapter.  Until that protocol lands, only queued work can be
-            # cancelled and the API says so instead of pretending otherwise.
-            "cancellable": self.status == "queued",
+            "progress": self.progress,
+            "cancellable": self.status == "queued" or (
+                self.status == "running" and self.cancel_supported
+            ),
         }
 
 
@@ -84,13 +87,14 @@ class SimulationJobManager:
     ) -> dict[str, Any]:
         # Fail before accepting work when the id is wrong.  An unknown engine
         # is a request error, not a background failure discovered later.
-        self.engines.get(engine)
+        selected_engine = self.engines.get(engine)
         job = SimulationJob(
             id=uuid.uuid4().hex,
             engine=engine,
             request=request.dump(),
             deck_id=str(deck.get("id")) if deck.get("id") is not None else None,
             deck_name=deck.get("name"),
+            cancel_supported=selected_engine.supports_cancellation(),
         )
         with self._lock:
             self._jobs[job.id] = job
@@ -108,23 +112,39 @@ class SimulationJobManager:
             job.status = "running"
             job.started_at = _now()
         try:
-            result = self.engines.run(job.engine, deck, request)
+            result = self.engines.run(
+                job.engine, deck, request,
+                progress=lambda value: self._set_progress(job_id, value),
+            )
             if result.get("error"):
                 raise RuntimeError(str(result["error"]))
         except Exception as exc:  # noqa: BLE001 - job failure belongs in its snapshot
             with self._lock:
-                job.status = "failed"
-                job.error = str(exc)
+                if job.cancel_requested:
+                    job.status = "cancelled"
+                    job.error = None
+                else:
+                    job.status = "failed"
+                    job.error = str(exc)
                 job.finished_at = _now()
                 snapshot = job.snapshot()
             self._record(snapshot, deck)
             return
         with self._lock:
-            job.status = "completed"
-            job.result = result
+            if job.cancel_requested:
+                job.status = "cancelled"
+            else:
+                job.status = "completed"
+                job.result = result
             job.finished_at = _now()
             snapshot = job.snapshot()
         self._record(snapshot, deck)
+
+    def _set_progress(self, job_id: str, value: dict[str, Any]) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job and job.status == "running":
+                job.progress = dict(value)
 
     def _record(self, run: dict[str, Any], deck: dict[str, Any]) -> None:
         if self.history is None:
@@ -148,11 +168,22 @@ class SimulationJobManager:
                 job = self._jobs[job_id]
             except KeyError as exc:
                 raise KeyError("unknown simulation run: " + job_id) from exc
-            if job.status != "queued" or not job.future or not job.future.cancel():
+            if job.status == "queued" and job.future and job.future.cancel():
+                job.status = "cancelled"
+                job.finished_at = _now()
                 return job.snapshot()
-            job.status = "cancelled"
-            job.finished_at = _now()
-            return job.snapshot()
+            if job.status != "running" or not job.cancel_supported:
+                return job.snapshot()
+            job.cancel_requested = True
+            job.status = "cancelling"
+            engine = self.engines.get(job.engine)
+        stopped = engine.cancel()
+        if not stopped:
+            with self._lock:
+                if job.status == "cancelling":
+                    job.cancel_requested = False
+                    job.status = "running"
+        return self.get(job_id)
 
     def wait(self, job_id: str, timeout: float | None = None) -> dict[str, Any]:
         with self._lock:

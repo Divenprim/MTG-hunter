@@ -281,8 +281,18 @@ async function gfPoll(runId) {
       throw new Error(run.error || (run.status === "cancelled" ? "Расчёт отменён" : "Расчёт не выполнен"));
     }
     $("#gf-cancel").hidden = !run.cancellable;
-    $("#gf-stats").innerHTML = '<p class="meta spinner">' +
-      (run.status === "queued" ? "в очереди…" : "движок считает…") + "</p>";
+    const live = run.progress || {};
+    const completed = Number(live.completed || 0);
+    const total = Number(live.games || run.request.games || 0);
+    const progress = completed && total
+      ? '<p><progress max="' + total + '" value="' + completed + '"></progress> ' +
+        completed + ' / ' + total + ' · побед ' + Number(live.wins || 0) +
+        ' · поражений ' + Number(live.losses || 0) +
+        ' · ничьих ' + Number(live.draws || 0) + '</p>'
+      : "";
+    const state = run.status === "queued" ? "в очереди…" :
+      (run.status === "cancelling" ? "останавливаю Forge…" : "Forge считает партии…");
+    $("#gf-stats").innerHTML = '<p class="meta spinner">' + state + "</p>" + progress;
     gfPollTimer = setTimeout(() => gfPoll(runId), 700);
   } catch (error) {
     gfRunId = null;
@@ -299,7 +309,8 @@ $("#gf-cancel").addEventListener("click", async () => {
     const response = await api("/api/simulations/" + encodeURIComponent(gfRunId) + "/cancel", {
       method: "POST",
     });
-    if (response.run.status !== "cancelled") toast("Движок уже запущен — остановка пока недоступна", true);
+    if (response.run.status === "cancelling") toast("Останавливаю расчёт…");
+    else if (response.run.status !== "cancelled") toast("Forge ещё запускается — повторите отмену", true);
   } catch (error) {
     toast(error.message, true);
   }

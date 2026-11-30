@@ -214,6 +214,24 @@ class BlockingEngine(FakeEngine):
         return {"engine": self.engine_id, "games": request.games}
 
 
+class CancellableEngine(BlockingEngine):
+    engine_id = "cancellable"
+
+    def supports_cancellation(self):
+        return True
+
+    def simulate_with_progress(self, payload, request, progress=None):
+        if progress:
+            progress({"completed": 3, "games": 10, "wins": 2})
+        self.started.set()
+        self.release.wait(2)
+        return {"engine": self.engine_id, "games": request.games}
+
+    def cancel(self):
+        self.release.set()
+        return True
+
+
 class TestSimulationJobs(unittest.TestCase):
     def test_completed_result_can_be_polled(self):
         jobs = SimulationJobManager(EngineManager([FakeEngine()]))
@@ -247,6 +265,24 @@ class TestSimulationJobs(unittest.TestCase):
             with self.assertRaisesRegex(KeyError, "unknown simulation engine"):
                 jobs.submit("missing", deck(), SimulationRequest())
         finally:
+            jobs.close()
+
+    def test_progress_is_visible_and_running_engine_can_be_cancelled(self):
+        engine = CancellableEngine()
+        jobs = SimulationJobManager(EngineManager([engine]))
+        try:
+            submitted = jobs.submit("cancellable", deck(), SimulationRequest(games=10))
+            self.assertTrue(engine.started.wait(1))
+            running = jobs.get(submitted["id"])
+            self.assertTrue(running["cancellable"])
+            self.assertEqual(running["progress"]["completed"], 3)
+            cancelling = jobs.cancel(submitted["id"])
+            self.assertIn(cancelling["status"], {"cancelling", "cancelled"})
+            done = jobs.wait(submitted["id"], 2)
+            self.assertEqual(done["status"], "cancelled")
+            self.assertIsNone(done["result"])
+        finally:
+            engine.release.set()
             jobs.close()
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Callable
 
 from .models import SimulationRequest
 
@@ -22,6 +22,22 @@ class SimulationEngine(ABC):
     @abstractmethod
     def simulate(self, deck: dict[str, Any], request: SimulationRequest) -> dict[str, Any]:
         """Run a deterministic simulation when ``request.seed`` is set."""
+
+    def simulate_with_progress(
+        self,
+        deck: dict[str, Any],
+        request: SimulationRequest,
+        progress: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Run while optionally publishing engine-neutral progress snapshots."""
+        return self.simulate(deck, request)
+
+    def supports_cancellation(self) -> bool:
+        return False
+
+    def cancel(self) -> bool:
+        """Ask a currently running simulation to stop."""
+        return False
 
     def validate_deck(self, deck: dict[str, Any]) -> dict[str, Any]:
         cards = deck.get("cards") or []

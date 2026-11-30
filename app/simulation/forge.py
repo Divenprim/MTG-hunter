@@ -9,11 +9,13 @@ corrupt the web process.
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -34,6 +36,19 @@ MIN_JAVA = 17
 
 class ForgeBridgeError(RuntimeError):
     pass
+
+
+class _WorkerUnavailable(ForgeBridgeError):
+    """The installed bridge predates the persistent-worker entry point."""
+
+
+def _forge_jar() -> Path | None:
+    configured = os.environ.get("MTGH_FORGE_JAR", "").strip()
+    if configured:
+        candidate = Path(configured)
+        return candidate if candidate.is_file() else None
+    folder = ROOT / "engines" / "forge" / "forge"
+    return next(folder.glob("forge-gui-desktop-*-jar-with-dependencies.jar"), None)
 
 
 def _java_command() -> str | None:
@@ -64,10 +79,124 @@ def _java_major(java: str) -> int | None:
     return parse_java_major((completed.stderr or "") + "\n" + (completed.stdout or ""))
 
 
+class _ForgeWorker:
+    """One JSON-lines connection to a Forge JVM with card data kept warm."""
+
+    def __init__(self, java: str, bridge: Path, forge: Path, timeout: float):
+        self.java = java
+        self.bridge = bridge
+        self.forge = forge
+        self.timeout = timeout
+        self._request_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._process: subprocess.Popen[str] | None = None
+        atexit.register(self.cancel)
+
+    def _stop(self, process: subprocess.Popen[str] | None = None) -> bool:
+        with self._state_lock:
+            current = self._process
+            if process is not None and current is not process:
+                return False
+            self._process = None
+        if current is None or current.poll() is not None:
+            return False
+        current.terminate()
+        return True
+
+    def cancel(self) -> bool:
+        return self._stop()
+
+    def _start(self) -> subprocess.Popen[str]:
+        with self._state_lock:
+            current = self._process
+            if current is not None and current.poll() is None:
+                return current
+            process = subprocess.Popen(
+                [
+                    self.java, "-Djava.awt.headless=true", "-cp",
+                    os.pathsep.join((str(self.bridge), str(self.forge))),
+                    "mtgh.forgebridge.PersistentWorker",
+                ],
+                cwd=str(self.forge.parent),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
+            )
+            self._process = process
+        expired = threading.Event()
+        timer = threading.Timer(self.timeout, lambda: (expired.set(), self._stop(process)))
+        timer.daemon = True
+        timer.start()
+        try:
+            line = process.stdout.readline() if process.stdout else ""
+        finally:
+            timer.cancel()
+        if expired.is_set():
+            raise _WorkerUnavailable(
+                f"Forge worker не запустился за {self.timeout:g} с"
+            )
+        try:
+            ready = json.loads(line)
+        except (TypeError, ValueError) as exc:
+            self._stop(process)
+            raise _WorkerUnavailable("Forge worker недоступен в установленном bridge") from exc
+        if ready != {"protocol": BRIDGE_PROTOCOL, "type": "ready"}:
+            self._stop(process)
+            raise _WorkerUnavailable("Forge worker вернул неожиданный ответ")
+        return process
+
+    def call(
+        self,
+        document: dict[str, Any],
+        progress: Callable[[dict[str, Any]], None] | None,
+    ) -> dict[str, Any]:
+        with self._request_lock:
+            process = self._start()
+            if not process.stdin or not process.stdout:
+                self._stop(process)
+                raise ForgeBridgeError("не удалось открыть канал Forge worker")
+            try:
+                process.stdin.write(json.dumps(document, ensure_ascii=False) + "\n")
+                process.stdin.flush()
+            except (BrokenPipeError, OSError) as exc:
+                self._stop(process)
+                raise ForgeBridgeError("Forge worker завершился до начала расчёта") from exc
+
+            expired = threading.Event()
+            timer = threading.Timer(self.timeout, lambda: (expired.set(), self._stop(process)))
+            timer.daemon = True
+            timer.start()
+            try:
+                while True:
+                    line = process.stdout.readline()
+                    if not line:
+                        if expired.is_set():
+                            raise ForgeBridgeError(
+                                f"Forge worker не ответил за {self.timeout:g} с"
+                            )
+                        raise ForgeBridgeError("Forge worker был остановлен")
+                    try:
+                        response = json.loads(line)
+                    except ValueError as exc:
+                        raise ForgeBridgeError("Forge worker вернул не JSON") from exc
+                    if not isinstance(response, dict):
+                        raise ForgeBridgeError("Forge worker вернул неожиданный ответ")
+                    if response.get("type") == "progress":
+                        if progress:
+                            progress(response)
+                        continue
+                    return response
+            finally:
+                timer.cancel()
+
+
 class ForgeEngine(SimulationEngine):
     engine_id = "forge"
     title = "Forge rules engine"
-    version = "bridge-1"
+    version = "bridge-2"
 
     def __init__(
         self,
@@ -79,6 +208,7 @@ class ForgeEngine(SimulationEngine):
         self.bridge = Path(bridge or configured or DEFAULT_BRIDGE)
         self.runner = runner
         self.timeout = timeout
+        self._worker: _ForgeWorker | None = None
 
     def _availability(self) -> tuple[bool, str]:
         if self.runner is not None:
@@ -109,6 +239,7 @@ class ForgeEngine(SimulationEngine):
             "features": [
                 "rules_text", "stack", "triggers", "goldfish",
                 "seeded_runs", "win_rate", "win_turn", "win_curve",
+                "live_progress", "cancellation", "warm_worker",
             ],
             "mulligans": ["forge-default"],
             "formats": [
@@ -118,7 +249,7 @@ class ForgeEngine(SimulationEngine):
             "recommended_games": 10,
             "max_games": 20000,
             "limits": ([
-                "Forge CLI не сообщает трассу действий",
+                "Forge не сообщает трассу действий",
                 "hand_size, turns и mulligan пока определяются самим Forge",
             ] if available else [reason]),
         }
@@ -256,7 +387,28 @@ class ForgeEngine(SimulationEngine):
         return response
 
     def _call(self, document: dict[str, Any]) -> dict[str, Any]:
-        response = self.runner(document) if self.runner else self._subprocess_call(document)
+        return self._call_with_progress(document, None)
+
+    def _call_with_progress(
+        self,
+        document: dict[str, Any],
+        progress: Callable[[dict[str, Any]], None] | None,
+    ) -> dict[str, Any]:
+        if self.runner:
+            response = self.runner(document)
+        else:
+            java = _java_command()
+            forge = _forge_jar()
+            if java and forge:
+                if self._worker is None:
+                    self._worker = _ForgeWorker(java, self.bridge, forge, self.timeout)
+                try:
+                    response = self._worker.call(document, progress)
+                except _WorkerUnavailable:
+                    self._worker = None
+                    response = self._subprocess_call(document)
+            else:
+                response = self._subprocess_call(document)
         if not isinstance(response, dict):
             raise ForgeBridgeError("Forge Bridge вернул неожиданный ответ")
         if response.get("protocol") != BRIDGE_PROTOCOL:
@@ -265,7 +417,21 @@ class ForgeEngine(SimulationEngine):
             raise ForgeBridgeError(str(response["error"]))
         return response
 
+    def supports_cancellation(self) -> bool:
+        return self.runner is None and _forge_jar() is not None
+
+    def cancel(self) -> bool:
+        return self._worker.cancel() if self._worker else False
+
     def simulate(self, deck: dict[str, Any], request: SimulationRequest) -> dict[str, Any]:
+        return self.simulate_with_progress(deck, request)
+
+    def simulate_with_progress(
+        self,
+        deck: dict[str, Any],
+        request: SimulationRequest,
+        progress: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
         available, reason = self._availability()
         if not available:
             return {"error": reason}
@@ -277,7 +443,7 @@ class ForgeEngine(SimulationEngine):
             "request": request.dump(),
         }
         try:
-            response = self._call(document)
+            response = self._call_with_progress(document, progress)
         except ForgeBridgeError as exc:
             return {"error": str(exc)}
         result = response.get("result")
