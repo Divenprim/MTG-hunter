@@ -213,13 +213,32 @@ async function gfLoadHistory() {
           '</div><div class="meta">' + esc(summary.games == null ? "—" : summary.games) +
           " партий · seed " + esc(summary.seed == null ? "—" : summary.seed) +
           "</div><div class=\"meta\">" + esc(when) + " · колода " + esc(run.deck_hash) +
-          "</div></div>";
+          "</div>" + (summary.win_rate == null ? "" :
+            '<button type="button" class="ghost gf-history-open" data-run-id="' +
+              esc(run.id) + '">Открыть результат</button>') + "</div>";
       }).join("") + "</div>";
   } catch (error) {
     $("#gf-history").innerHTML = '<p class="meta">История недоступна: ' +
       esc(error.message) + "</p>";
   }
 }
+
+$("#gf-history").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-run-id]");
+  if (!button || !gfDeck) return;
+  button.disabled = true;
+  try {
+    const response = await api("/api/simulation-history/" + encodeURIComponent(button.dataset.runId));
+    const run = response.run || {};
+    if (!run.result) throw new Error("У сохранённого прогона нет результата");
+    gfRenderSimulation(run.result);
+    $("#gf-stats").scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (error) {
+    toast("Не удалось открыть прогон: " + error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function gfLoadEngines() {
   try {
@@ -347,6 +366,23 @@ $("#gf-run").addEventListener("click", async (ev) => {
   }
 });
 
+function gfRenderWinCurve(turns) {
+  const points = Object.keys(turns || {})
+    .map((turn) => ({turn: Number(turn), rate: Number(turns[turn])}))
+    .filter((point) => Number.isFinite(point.turn) && Number.isFinite(point.rate))
+    .sort((left, right) => left.turn - right.turn);
+  if (!points.length) return '<p class="meta">Движок не вернул распределение побед по ходам.</p>';
+  const bars = points.map((point) => {
+    const height = Math.max(2, Math.min(100, point.rate));
+    return '<div class="gfcurve-col"><div class="gfcurve-bar" style="height:' + height +
+      '%" title="К ходу ' + point.turn + ': ' + point.rate + '%"><span>' +
+      esc(point.rate) + '%</span></div><em>' + esc(point.turn) + "</em></div>";
+  }).join("");
+  return '<section class="gfcurve-section"><h4>Кумулятивная вероятность победы по ходам</h4>' +
+    '<div class="gfcurve" role="img" aria-label="Вероятность победы по ходам">' + bars +
+    '</div><p class="meta">Высота столбца — доля всех партий, выигранных не позднее указанного хода.</p></section>';
+}
+
 function gfRenderSimulation(simulation) {
   if (simulation.engine === "internal" && simulation.goldfish) {
     gfRenderStats(simulation.goldfish);
@@ -355,9 +391,6 @@ function gfRenderSimulation(simulation) {
   const result = simulation.simulation || {};
   const coverage = simulation.coverage || {};
   const turns = result.wins_by_turn || {};
-  const rows = Object.keys(turns).map((turn) =>
-    "<li>к ходу " + esc(turn) + " — <b>" + esc(turns[turn]) + "%</b></li>"
-  ).join("");
   const unsupported = coverage.unsupported || [];
   const completed = result.games_completed == null ? result.games : result.games_completed;
   const duration = result.duration_ms == null ? "—" :
@@ -367,6 +400,8 @@ function gfRenderSimulation(simulation) {
   const confidence = completed == null ? "" :
     (completed < 30 ? "техническая проверка, данных мало" :
       completed < 200 ? "предварительная оценка" : "статистическая серия");
+  const gamesPerSecond = result.duration_ms && completed
+    ? (completed * 1000 / result.duration_ms).toFixed(1) : "—";
   $("#gf-stats").innerHTML =
     '<div class="statgrid"><div class="statbox"><h4>Движок</h4><div class="statbig">' +
       esc(simulation.engine_title || simulation.engine) +
@@ -382,6 +417,8 @@ function gfRenderSimulation(simulation) {
     '<div class="statbox"><h4>Сыграно</h4><div class="statbig">' + esc(completed == null ? "—" : completed) +
       '</div><div class="meta">из ' + esc(result.games == null ? "—" : result.games) +
       " · " + esc(duration) + "</div></div>" +
+    '<div class="statbox"><h4>Темп расчёта</h4><div class="statbig">' +
+      esc(gamesPerSecond) + '</div><div class="meta">партий в секунду</div></div>' +
     '<div class="statbox"><h4>Покрытие</h4><div class="statbig">' +
       esc(coverage.supported_pct == null ? "—" : coverage.supported_pct + "%") +
       '</div><div class="meta">' + esc(coverage.supported == null ? "—" : coverage.supported) +
@@ -389,8 +426,7 @@ function gfRenderSimulation(simulation) {
     '<div class="statbox"><h4>Повтор прогона</h4><div class="statbig">seed ' +
       esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
       esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
-    (rows ? "<h4>Вероятность победы</h4><ul>" + rows + "</ul>" :
-      '<p class="meta">Движок не вернул распределение побед по ходам.</p>') +
+    gfRenderWinCurve(turns) +
     (unsupported.length ? '<div class="gfnote bad">Не поддержаны: ' +
       unsupported.map(esc).join(", ") + "</div>" : "") +
     ((simulation.warnings || []).length ? '<div class="gfnote"><b>Ограничения прогона:</b><ul><li>' +

@@ -1042,6 +1042,31 @@ label.filebtn input { position: absolute; left: -9999px; }
 .gfbar .b em { position: absolute; bottom: -15px; left: 0; right: 0; text-align: center; font-size: 10px; color: var(--text-dim); font-style: normal; }
 .gfbar .b.good { background: var(--good); }
 .gfnote { color: var(--text-dim); font-size: 11px; margin-top: 6px; line-height: 1.5; }
+.gf-history-open { margin-top: 9px; }
+.gfcurve-section { margin: 18px 0 12px; }
+.gfcurve-section h4 { margin-bottom: 22px; }
+.gfcurve {
+  display: flex; align-items: flex-end; gap: 8px; height: 180px;
+  padding: 8px 10px 22px; border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line); background: var(--bg-raise);
+  border-radius: 6px 6px 0 0;
+}
+.gfcurve-col {
+  flex: 1 1 32px; height: 100%; min-width: 24px; display: flex;
+  flex-direction: column; justify-content: flex-end; position: relative;
+}
+.gfcurve-bar {
+  width: 100%; min-height: 2px; position: relative; border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, var(--accent), var(--accent-dim));
+}
+.gfcurve-bar span {
+  position: absolute; left: 50%; top: -18px; transform: translateX(-50%);
+  color: var(--text-dim); font-size: 10px; white-space: nowrap;
+}
+.gfcurve-col em {
+  position: absolute; left: 0; right: 0; bottom: -17px; text-align: center;
+  color: var(--text-dim); font-size: 10px; font-style: normal;
+}
 
 /* Builder view modes. A 100-card list with full rows is unusable; grouping and
    a compact mode are what make it readable. */
