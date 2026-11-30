@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -32,6 +33,7 @@ PORTABLE_JAVA = ROOT / "engines" / "forge" / "runtime" / "bin" / (
     "java.exe" if os.name == "nt" else "java"
 )
 BRIDGE_PROTOCOL = 1
+BRIDGE_BUILD = 3
 MIN_JAVA = 17
 
 
@@ -41,6 +43,63 @@ class ForgeBridgeError(RuntimeError):
 
 class _WorkerUnavailable(ForgeBridgeError):
     """The installed bridge predates the persistent-worker entry point."""
+
+
+class _WorkerStale(_WorkerUnavailable):
+    """The worker runs, but lacks features shipped with this application."""
+
+
+def _tool(java: str, name: str) -> Path | None:
+    suffix = ".exe" if os.name == "nt" else ""
+    candidate = Path(java).resolve().with_name(name + suffix)
+    return candidate if candidate.is_file() else None
+
+
+def rebuild_bridge(java: str, forge: Path, output: Path = DEFAULT_BRIDGE) -> None:
+    """Compile the bundled bridge with the Simulation Pack's own JDK."""
+    javac = _tool(java, "javac")
+    jar = _tool(java, "jar")
+    source_root = ROOT / "engine-bridges" / "forge" / "src"
+    sources = sorted((source_root / "main" / "java").rglob("*.java"))
+    sources += sorted((source_root / "forge" / "java").rglob("*.java"))
+    if not javac or not jar or not sources:
+        raise ForgeBridgeError(
+            "не удалось обновить Forge Bridge: в Simulation Pack нет JDK или исходников"
+        )
+    try:
+        with tempfile.TemporaryDirectory(prefix="mtgh-forge-bridge-") as folder:
+            temporary = Path(folder)
+            classes = temporary / "classes"
+            classes.mkdir()
+            compiled = subprocess.run(
+                [str(javac), "-source", "17", "-target", "17", "-encoding", "UTF-8",
+                 "-d", str(classes), "-cp", str(forge), *map(str, sources)],
+                capture_output=True, text=True, encoding="utf-8", timeout=120, check=False,
+            )
+            if compiled.returncode:
+                raise ForgeBridgeError(
+                    "не удалось скомпилировать Forge Bridge: "
+                    + (compiled.stderr or compiled.stdout or "javac error").strip()
+                )
+            manifest = temporary / "MANIFEST.MF"
+            manifest.write_text("Main-Class: mtgh.forgebridge.Main\r\n", encoding="ascii")
+            draft = temporary / "mtgh-forge-bridge.jar"
+            packed = subprocess.run(
+                [str(jar), "--create", "--file", str(draft), "--manifest", str(manifest),
+                 "-C", str(classes), "."],
+                capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+            )
+            if packed.returncode:
+                raise ForgeBridgeError(
+                    "не удалось упаковать Forge Bridge: "
+                    + (packed.stderr or packed.stdout or "jar error").strip()
+                )
+            output.parent.mkdir(parents=True, exist_ok=True)
+            replacement = output.with_suffix(".new.jar")
+            shutil.copyfile(draft, replacement)
+            os.replace(replacement, output)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ForgeBridgeError("не удалось обновить Forge Bridge: " + str(exc)) from exc
 
 
 def _forge_jar() -> Path | None:
@@ -102,6 +161,11 @@ class _ForgeWorker:
         if current is None or current.poll() is not None:
             return False
         current.terminate()
+        try:
+            current.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            current.kill()
+            current.wait(timeout=5)
         return True
 
     def cancel(self) -> bool:
@@ -144,9 +208,13 @@ class _ForgeWorker:
         except (TypeError, ValueError) as exc:
             self._stop(process)
             raise _WorkerUnavailable("Forge worker недоступен в установленном bridge") from exc
-        if ready != {"protocol": BRIDGE_PROTOCOL, "type": "ready"}:
+        if not isinstance(ready, dict) or ready.get("protocol") != BRIDGE_PROTOCOL \
+                or ready.get("type") != "ready":
             self._stop(process)
             raise _WorkerUnavailable("Forge worker вернул неожиданный ответ")
+        if int(ready.get("bridge_build") or 0) < BRIDGE_BUILD:
+            self._stop(process)
+            raise _WorkerStale("Forge Bridge требует обновления")
         return process
 
     def call(
@@ -197,7 +265,7 @@ class _ForgeWorker:
 class ForgeEngine(SimulationEngine):
     engine_id = "forge"
     title = "Forge rules engine"
-    version = "bridge-2"
+    version = "bridge-3"
 
     def __init__(
         self,
@@ -406,6 +474,15 @@ class ForgeEngine(SimulationEngine):
                     self._worker = _ForgeWorker(java, self.bridge, forge, self.timeout)
                 try:
                     response = self._worker.call(document, progress)
+                except _WorkerStale:
+                    self._worker = None
+                    try:
+                        rebuild_bridge(java, forge, self.bridge)
+                        self._worker = _ForgeWorker(java, self.bridge, forge, self.timeout)
+                        response = self._worker.call(document, progress)
+                    except ForgeBridgeError:
+                        self._worker = None
+                        response = self._subprocess_call(document)
                 except _WorkerUnavailable:
                     self._worker = None
                     response = self._subprocess_call(document)

@@ -142,6 +142,12 @@ class TestForgeEngine(unittest.TestCase):
         self.assertEqual(got["engine_version"], "forge-test")
         self.assertEqual(got["simulation"]["games"], 12)
 
+    def test_capabilities_name_the_current_bridge_and_event_traces(self):
+        got = ForgeEngine(runner=lambda _request: {}).capabilities()
+        self.assertEqual(got["version"], "bridge-3")
+        self.assertIn("event_traces", got["features"])
+        self.assertIn("рассуждения AI", " ".join(got["limits"]))
+
     def test_protocol_mismatch_is_not_accepted(self):
         engine = ForgeEngine(runner=lambda _request: {"protocol": 999, "result": {}})
         got = engine.simulate(deck(), SimulationRequest())

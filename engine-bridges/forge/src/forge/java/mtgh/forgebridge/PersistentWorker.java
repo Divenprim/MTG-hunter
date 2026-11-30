@@ -49,6 +49,7 @@ import java.util.regex.Pattern;
 /** Long-lived Forge process. Card data is initialized exactly once. */
 public final class PersistentWorker {
     private static final int PROTOCOL = 1;
+    private static final int BRIDGE_BUILD = 3;
     // The JSON-lines protocol is always UTF-8, independently of the Windows
     // console code page inherited by the JVM.
     private static final PrintStream WIRE = new PrintStream(
@@ -63,7 +64,7 @@ public final class PersistentWorker {
             FModel.initialize(null, null);
             return null;
         });
-        send(Map.of("type", "ready", "protocol", PROTOCOL));
+        send(Map.of("type", "ready", "protocol", PROTOCOL, "bridge_build", BRIDGE_BUILD));
         try (BufferedReader input = new BufferedReader(new InputStreamReader(
                 System.in, StandardCharsets.UTF_8))) {
             String line;
