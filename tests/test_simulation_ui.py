@@ -18,6 +18,7 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn('id="gf-seed"', HTML)
         self.assertIn('id="gf-preflight"', HTML)
         self.assertIn('id="gf-history"', HTML)
+        self.assertIn('id="gf-check-update"', HTML)
 
     def test_dialog_uses_the_new_api(self):
         self.assertIn("/api/simulation/engines", JS)
@@ -25,6 +26,7 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn('/api/simulations/', JS)
         self.assertIn('/simulations/preflight?engine=', JS)
         self.assertIn('/simulations/history?limit=', JS)
+        self.assertIn('/api/simulation/forge/check-update', JS)
 
     def test_unavailable_engine_is_disabled_not_hidden(self):
         self.assertIn('engine.available ? "" : " disabled"', JS)

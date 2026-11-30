@@ -247,6 +247,23 @@ $("#gf-engine").addEventListener("change", () => {
   gfLoadPreflight();
 });
 
+$("#gf-check-update").addEventListener("click", async (event) => {
+  event.currentTarget.disabled = true;
+  try {
+    const response = await api("/api/simulation/forge/check-update", {method: "POST"});
+    const engine = gfEngines.find((item) => item.id === "forge");
+    if (engine) engine.update = response.update;
+    gfEngineInfo();
+    toast(response.update.update_available
+      ? "Доступен Forge " + response.update.latest_version
+      : "Установлена актуальная версия Forge");
+  } catch (error) {
+    toast("Не удалось проверить Forge: " + error.message, true);
+  } finally {
+    event.currentTarget.disabled = false;
+  }
+});
+
 async function gfPoll(runId) {
   if (!gfDeck || gfRunId !== runId) return;
   try {

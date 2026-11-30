@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+import urllib.request
 from typing import Any, Callable
 
 from .update import is_newer
@@ -100,6 +101,12 @@ def check(
     }
     _write(_cache_path(data_dir), result)
     return result
+
+
+def fetch_latest(url: str = RELEASES_URL) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "MTG-Hunter"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return response.read()
 
 
 def status(root: str, data_dir: str) -> dict[str, Any]:

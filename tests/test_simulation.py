@@ -294,6 +294,13 @@ class TestSimulationAPI(unittest.TestCase):
         self.assertEqual(listed["runs"][0]["deck_id"], "deck")
         self.assertEqual(found["run"]["id"], "run")
 
+    def test_explicit_forge_update_check_returns_status(self):
+        expected = {"installed": True, "current_version": "2.0.16"}
+        with patch("app.main.forge_update.check", return_value=expected) as check:
+            got = main.simulation_forge_check_update()
+        self.assertEqual(got["update"], expected)
+        self.assertEqual(check.call_count, 1)
+
     def test_legacy_endpoint_keeps_its_response_shape(self):
         with patch("app.main._deck_payload", return_value=deck()):
             got = main.decks_goldfish("deck", main.GoldfishIn(games=20, seed=4))

@@ -25,6 +25,7 @@ from . import collection as collection_store
 from . import combos as combo_store
 from . import (
     archidekt, artscan, carddetect, cooccur, deckbuild, deckshape, favourites,
+    forge_update,
     family as family_store, formats, holdings, landsets, manabase,
     pricemoves, pricewatch,
     shopping,
@@ -1863,6 +1864,17 @@ def _simulation_request(payload: GoldfishIn) -> SimulationRequest:
 def simulation_engines() -> dict[str, Any]:
     """Discover installed simulation engines and their honest limitations."""
     return {"engines": simulation_manager().capabilities()}
+
+
+@app.post("/api/simulation/forge/check-update")
+def simulation_forge_check_update() -> Any:
+    """One explicit, read-only check of the official Forge release."""
+    try:
+        return {"update": forge_update.check(
+            ROOT, storage.data_dir(), forge_update.fetch_latest
+        )}
+    except Exception as exc:  # Network failure is user-readable, not a server crash.
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.get("/api/decks/{deck_id}/simulations/preflight")
