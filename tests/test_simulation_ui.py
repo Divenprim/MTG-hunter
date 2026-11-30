@@ -38,6 +38,14 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn("recommended_games", JS)
         self.assertIn("update.update_available", JS)
 
+    def test_results_explain_limits_and_next_actions(self):
+        self.assertIn('id="gf-mode-guide"', HTML)
+        self.assertIn("Быстрая проверка рук — без правил Magic", JS)
+        self.assertIn("Forge не установлен", JS)
+        self.assertIn("Что обнаружено", JS)
+        self.assertIn("Что проверить дальше", JS)
+        self.assertIn("Это не турнирный винрейт", JS)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

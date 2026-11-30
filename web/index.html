@@ -370,7 +370,7 @@
         <span class="actgroup">
           <b class="actgname">Сыграть</b>
           <button type="button" data-act="playtest" title="Разыграть партию руками: рука, муллиган, ходы">Плейтест</button>
-          <button type="button" data-act="goldfish" title="Тысяча партий без соперника: как часто идёт земля, сколько рук играбельны">Голдфишинг: партии без соперника</button>
+          <button type="button" data-act="goldfish" title="Проверить стартовые руки или сыграть серию в Forge">Проверка колоды</button>
         </span>
         <span class="actgroup">
           <b class="actgname" title="Посмотреть, что за колода получилась: сила, манабаза, форматы, комбо">Изучить</b>
@@ -983,9 +983,10 @@
 <div class="overlay" id="gf-overlay" hidden>
   <div class="modal" id="gf-modal" role="dialog" aria-modal="true">
     <button class="modal-close" id="gf-close" title="Esc">×</button>
-    <h2 id="gf-title">Голдфишинг</h2>
+    <h2 id="gf-title">Проверка колоды</h2>
+    <div id="gf-mode-guide" class="gf-mode-guide"></div>
     <div class="row tight">
-      <button id="gf-run">Запустить симуляцию</button>
+      <button id="gf-run">Проверить стартовые руки</button>
       <button id="gf-cancel" class="ghost" hidden>Отменить</button>
       <button id="gf-check-update" class="ghost" title="Один запрос к официальному GitHub Forge">Проверить Forge</button>
       <select id="gf-engine" title="Движок симуляции">

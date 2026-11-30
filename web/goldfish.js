@@ -30,7 +30,7 @@ function openGoldfish(deck) {
   gfHand = [];
   gfLibrary = [];
   gfHandSize = 7;
-  $("#gf-title").textContent = "Голдфишинг — " + deck.name;
+  $("#gf-title").textContent = "Проверка колоды — " + deck.name;
   $("#gf-hand").innerHTML = "";
   $("#gf-stats").innerHTML = "";
   $("#gf-history").innerHTML = "";
@@ -138,6 +138,26 @@ function gfEngineInfo() {
       ((engine.limits || []).length ? " · " + engine.limits.join("; ") : ""))
     : (engine.reason || "движок недоступен");
   $("#gf-engine-info").textContent = detail;
+}
+
+function gfRenderModeGuide() {
+  const selected = gfEngines.find((item) => item.id === $("#gf-engine").value);
+  const forge = gfEngines.find((item) => item.id === "forge");
+  if (selected && selected.rules_engine) {
+    $("#gf-run").textContent = "Сыграть партии в Forge";
+    $("#gf-mode-guide").innerHTML = '<div class="gf-mode-card rules"><b>Реальные партии по правилам</b>' +
+      '<span>Forge разыгрывает карты, триггеры и стек против контрольной колоды. Это проверка того, ' +
+      'запускается ли план вашей колоды — не прогноз винрейта в турнире.</span></div>';
+    return;
+  }
+  $("#gf-run").textContent = "Проверить стартовые руки";
+  const setup = forge && !forge.available
+    ? '<div class="gf-setup"><b>Forge не установлен.</b> Для настоящих партий один раз запустите ' +
+      '<code>engines\\forge\\install.ps1</code>. Пакет ставится внутрь MTG Hunter и приносит свою Java.</div>'
+    : "";
+  $("#gf-mode-guide").innerHTML = '<div class="gf-mode-card heuristic"><b>Быстрая проверка рук — без правил Magic</b>' +
+    '<span>Режим только тасует колоду и считает земли и манакосты. Он не понимает Lotus Field, ' +
+    'Hidden Strings, рампу, кантрипы и комбо.</span></div>' + setup;
 }
 
 function gfConfigureGames() {
@@ -254,6 +274,7 @@ async function gfLoadEngines() {
     if (first) $("#gf-engine").value = first.id;
     gfConfigureGames();
     gfEngineInfo();
+    gfRenderModeGuide();
     gfLoadPreflight();
   } catch (error) {
     $("#gf-engine-info").textContent = "Не удалось получить список движков";
@@ -263,6 +284,7 @@ async function gfLoadEngines() {
 $("#gf-engine").addEventListener("change", () => {
   gfConfigureGames();
   gfEngineInfo();
+  gfRenderModeGuide();
   gfLoadPreflight();
 });
 
@@ -402,7 +424,28 @@ function gfRenderSimulation(simulation) {
       completed < 200 ? "предварительная оценка" : "статистическая серия");
   const gamesPerSecond = result.duration_ms && completed
     ? (completed * 1000 / result.duration_ms).toFixed(1) : "—";
+  const rate = Number(result.win_rate);
+  let verdictTitle = "Данных недостаточно";
+  let verdictText = "Запустите хотя бы 30 партий для предварительной оценки, лучше 200 — для устойчивой.";
+  let verdictClass = "warn";
+  if (completed >= 30 && Number.isFinite(rate)) {
+    if (rate >= 75) {
+      verdictTitle = "План колоды запускается устойчиво";
+      verdictText = "Против контрольной колоды без сопротивления колода завершает большинство партий. Дальше проверяйте скорость победы и матчи с взаимодействием.";
+      verdictClass = "good";
+    } else if (rate >= 45) {
+      verdictTitle = "Колода срабатывает нестабильно";
+      verdictText = "Даже без сопротивления заметная доля партий не заканчивается победой. Смотрите ход победы и повторите серию после правок.";
+    } else {
+      verdictTitle = "Колода часто не реализует план";
+      verdictText = "Низкий результат против контрольной колоды указывает на проблемы самой сборки или решений AI. Это не турнирный винрейт.";
+      verdictClass = "bad";
+    }
+  }
   $("#gf-stats").innerHTML =
+    '<section class="gf-verdict ' + verdictClass + '"><div><span>Вывод</span><h3>' +
+      esc(verdictTitle) + '</h3><p>' + esc(verdictText) + '</p></div><strong>' +
+      esc(summary) + '<small>побед против ' + esc(result.opponent || "контрольной колоды") + '</small></strong></section>' +
     '<div class="statgrid"><div class="statbox"><h4>Движок</h4><div class="statbig">' +
       esc(simulation.engine_title || simulation.engine) +
       '</div><div class="meta">' + esc(simulation.engine_version || "—") + "</div></div>" +
@@ -427,6 +470,11 @@ function gfRenderSimulation(simulation) {
       esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
       esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
     gfRenderWinCurve(turns) +
+    '<div class="gf-next"><h4>Как читать результат</h4><ol>' +
+      '<li><b>Победы</b> показывают, завершает ли колода свой план без нормального сопротивления.</li>' +
+      '<li><b>Медианный ход</b> — типичная скорость только выигранных партий.</li>' +
+      '<li><b>Кривая по ходам</b> показывает, когда накапливаются победы и где колода обычно тормозит.</li>' +
+      '<li>Для сравнения двух версий используйте одинаковые число партий и seed.</li></ol></div>' +
     (unsupported.length ? '<div class="gfnote bad">Не поддержаны: ' +
       unsupported.map(esc).join(", ") + "</div>" : "") +
     ((simulation.warnings || []).length ? '<div class="gfnote"><b>Ограничения прогона:</b><ul><li>' +
@@ -451,7 +499,39 @@ function gfRenderStats(g) {
     .map((t) => "ход " + t + " — " + turns[t] + "%")
     .join(" · ");
 
-  $("#gf-stats").innerHTML = '<div class="statgrid">' +
+  const games = Math.max(1, Number(g.games || 1));
+  const pct = (count) => Math.round(1000 * count / games) / 10;
+  const screw = pct(Number(dist[0] || 0) + Number(dist[1] || 0));
+  const flood = pct(Number(dist[6] || 0) + Number(dist[7] || 0));
+  const landPct = g.library ? Math.round(1000 * g.lands_in_library / g.library) / 10 : 0;
+  const reach3 = Number((g.reach_3_lands || {}).pct || 0);
+  const reach4 = Number((g.reach_4_lands || {}).pct || 0);
+  const firstPlayable = Number(turns[1] || 0);
+  const findings = [];
+  if (screw >= 15) findings.push('<li class="bad"><b>' + screw + '% рук с 0–1 землёй.</b> Высокий риск муллигана или пропуска ленддропа.</li>');
+  else findings.push('<li class="good"><b>' + screw + '% рук с 0–1 землёй.</b> Риск мана-скрю по сырой семёрке умеренный.</li>');
+  if (flood >= 12) findings.push('<li class="warn"><b>' + flood + '% рук с 6–7 землями.</b> Проверьте, не слишком ли часто рука ничего не делает.</li>');
+  else findings.push('<li class="good"><b>' + flood + '% рук с 6–7 землями.</b> Тяжёлый флуд встречается нечасто.</li>');
+  if (reach3 < 80) findings.push('<li class="bad"><b>Третья земля есть только в ' + reach3 + '% партий.</b> Без рампы колода часто не выйдет на три маны вовремя.</li>');
+  else findings.push('<li class="good"><b>Третья земля есть в ' + reach3 + '% партий.</b> Базовые ленддропы выглядят надёжно.</li>');
+  if (firstPlayable < 25) findings.push('<li class="warn"><b>На первом ходу есть заклинание лишь в ' + firstPlayable + '% партий.</b> Это нормально для медленной или комбо-колоды, но показывает пассивный старт.</li>');
+
+  let verdict = "Мана-база выглядит ровно";
+  let verdictClass = "good";
+  if (screw >= 15 || reach3 < 80) {
+    verdict = "Есть риск нехватки маны";
+    verdictClass = "bad";
+  } else if (flood >= 12 || reach4 < 65) {
+    verdict = "Есть вопросы к темпу руки";
+    verdictClass = "warn";
+  }
+
+  $("#gf-stats").innerHTML = '<section class="gf-verdict ' + verdictClass + '"><div><span>Вывод по стартовым рукам</span><h3>' +
+    esc(verdict) + '</h3><p>' + esc(g.lands_in_library) + ' земель из ' + esc(g.library) +
+    ' (' + esc(landPct) + '%). Это анализ перемешивания, а не симуляция карт.</p></div><strong>' +
+    esc(g.keepable_pct) + '%<small>рук с 2–5 землями</small></strong></section>' +
+  '<div class="gf-findings"><h4>Что обнаружено</h4><ul>' + findings.join("") + '</ul></div>' +
+  '<div class="statgrid">' +
     '<div class="statbox"><h4>Играбельных рук</h4><div class="statbig">' +
       g.keepable_pct + '%</div><div class="meta">2–5 земель в семёрке</div></div>' +
     '<div class="statbox"><h4>Земель в руке</h4><div class="statbig">' +
@@ -469,7 +549,11 @@ function gfRenderStats(g) {
       (g.avg_hand_mv == null ? "—" : g.avg_hand_mv) +
       '</div><div class="meta">без земель</div></div>' +
   "</div>" +
-  '<p class="meta">Есть что разыграть: ' + esc(turnRows) + "</p>" +
-  '<div class="gfnote">Допущения расчёта: ' +
+  '<div class="gf-turns"><h4>Есть хотя бы одно заклинание по доступной мане</h4><p>' + esc(turnRows) + "</p></div>" +
+  '<div class="gf-next"><h4>Что проверить дальше</h4><ol>' +
+    '<li>Нажмите «Раздать руку» несколько раз и оцените не только земли, но и наличие ключевых карт.</li>' +
+    '<li>Для рампы, кантрипов, MDFC и комбо переключитесь на Forge: этот быстрый режим их намеренно не моделирует.</li>' +
+    '<li>После изменения списка повторите 1000 рук с тем же seed и сравните риски.</li></ol></div>' +
+  '<div class="gfnote"><b>Допущения расчёта:</b> ' +
     (g.assumptions || []).map(esc).join("; ") + ".</div>";
 }
