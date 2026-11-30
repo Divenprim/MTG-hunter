@@ -44,12 +44,13 @@ ASSET_NAME = "MTG-Hunter-Windows-portable.zip"
 
 # Что в скачанной сборке заменяет то, что лежит на диске. Всё остальное --
 # в том числе всё, что человек нажил, -- остаётся нетронутым.
-REPLACE_DIRS = ("app", "web", "runtime")
+REPLACE_DIRS = ("app", "web", "runtime", "engine-bridges")
 REPLACE_FILES = (
     "start.py", "netutil.py", "build_db.py", "build_art.py", "fetch_sets.py",
     "make_cert.py", "open_browser.py", "requirements.txt", "README.md",
     "LICENSE", "MTG-Hunter.bat", "MTG-Hunter-LAN.bat", "MTG-Hunter-Tablet.bat",
     "MTG-Hunter-Phone.bat", "MTG-Hunter-Phone-Camera.bat",
+    "engines/forge/install.ps1", "engines/forge/README.md",
 )
 # Базы из сборки: общие для всех, обновляются вместе с кодом.
 REPLACE_DATA = ("sets.json", "cards.sqlite", "combos.sqlite", "art_hashes.sqlite")

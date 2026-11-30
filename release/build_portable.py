@@ -13,10 +13,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COPY_DIRS = ("app", "web")
+COPY_DIRS = ("app", "web", "engine-bridges")
 COPY_FILES = (
     "start.py", "netutil.py", "build_db.py", "build_art.py", "fetch_sets.py", "make_cert.py", "open_browser.py",
     "requirements.txt", "README.md", "AI_API.md", "LICENSE",
+)
+FORGE_INSTALL_FILES = (
+    "engines/forge/install.ps1",
+    "engines/forge/README.md",
 )
 
 LAUNCHERS = {
@@ -99,10 +103,15 @@ def build(out: Path, require_art: bool = False) -> Path:
         shutil.copytree(
             ROOT / name,
             package / name,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "build"),
         )
     for name in COPY_FILES:
         shutil.copy2(ROOT / name, package / name)
+    for name in FORGE_INSTALL_FILES:
+        source = ROOT / name
+        target = package / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
 
     data = package / "data"
     data.mkdir()

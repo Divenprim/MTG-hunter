@@ -31,6 +31,12 @@ def run(package: Path, require_art: bool = False) -> None:
         raise SystemExit("art fingerprint builder is missing")
     if not (package / "AI_API.md").exists():
         raise SystemExit("AI API documentation is missing")
+    if not (package / "engines" / "forge" / "install.ps1").exists():
+        raise SystemExit("Forge Simulation Pack installer is missing")
+    if not (package / "engine-bridges" / "forge" / "build.ps1").exists():
+        raise SystemExit("Forge bridge sources are missing")
+    if (package / "engine-bridges" / "forge" / "build").exists():
+        raise SystemExit("generated Forge bridge build files must not be bundled")
     if require_art and not (package / "data" / "art_hashes.sqlite").exists():
         raise SystemExit("prebuilt art fingerprint database is missing")
 

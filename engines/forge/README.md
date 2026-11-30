@@ -15,10 +15,10 @@ Runtime discovery order:
 2. `engines/forge/mtgh-forge-bridge.jar`;
 3. Java from `MTGH_JAVA`, then `java` on `PATH`.
 
-The current Forge build targets Java 17.  MTG Hunter checks the runtime before
+The current Forge build targets Java 17. MTG Hunter checks the runtime before
 advertising the engine as available; an older system Java is not used as a
-silent fallback.  The future Simulation Pack will carry its own Java 17+
-runtime and set `MTGH_JAVA` in its launcher.
+silent fallback. The Simulation Pack carries its own Java 17 runtime and is
+discovered without changing system Java or `PATH`.
 
 On Windows the complete pack can be installed without a preinstalled JDK or
 Maven:
