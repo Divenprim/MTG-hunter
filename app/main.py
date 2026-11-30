@@ -47,7 +47,7 @@ from .lineparse import ParsedLine, SetIndex, parse_line
 from .messages import drafts_for_plan
 from .simulation import (
     SimulationRequest, default_jobs as simulation_jobs,
-    default_manager as simulation_manager,
+    default_history as simulation_history, default_manager as simulation_manager,
 )
 from .topdeck import Offer, Seller, TopdeckClient
 
@@ -1921,6 +1921,21 @@ def simulation_cancel(run_id: str) -> Any:
         return {"run": simulation_jobs().cancel(run_id)}
     except KeyError as exc:
         return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+
+
+@app.get("/api/decks/{deck_id}/simulations/history")
+def decks_simulation_history(deck_id: str, limit: int = 30) -> dict[str, Any]:
+    """List durable runs for immutable snapshots of one saved deck."""
+    return {"runs": simulation_history().list(deck_id, limit)}
+
+
+@app.get("/api/simulation-history/{run_id}")
+def simulation_history_run(run_id: str) -> Any:
+    """Return one stored result together with the exact deck snapshot."""
+    found = simulation_history().get(run_id)
+    if found is None:
+        return JSONResponse(status_code=404, content={"detail": "Прогон не найден"})
+    return {"run": found}
 
 
 @app.post("/api/decks/{deck_id}/goldfish")

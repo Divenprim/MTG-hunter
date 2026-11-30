@@ -283,6 +283,17 @@ class TestSimulationAPI(unittest.TestCase):
         self.assertEqual(got.status_code, 422)
         self.assertIn("минимум 60", got.body.decode("utf-8"))
 
+    def test_history_endpoint_returns_stored_runs(self):
+        history = type("History", (), {
+            "list": lambda self, deck_id, limit: [{"id": "run", "deck_id": deck_id}],
+            "get": lambda self, run_id: {"id": run_id, "deck_snapshot": {"cards": []}},
+        })()
+        with patch("app.main.simulation_history", return_value=history):
+            listed = main.decks_simulation_history("deck", 5)
+            found = main.simulation_history_run("run")
+        self.assertEqual(listed["runs"][0]["deck_id"], "deck")
+        self.assertEqual(found["run"]["id"], "run")
+
     def test_legacy_endpoint_keeps_its_response_shape(self):
         with patch("app.main._deck_payload", return_value=deck()):
             got = main.decks_goldfish("deck", main.GoldfishIn(games=20, seed=4))

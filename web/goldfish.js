@@ -33,12 +33,14 @@ function openGoldfish(deck) {
   $("#gf-title").textContent = "Голдфишинг — " + deck.name;
   $("#gf-hand").innerHTML = "";
   $("#gf-stats").innerHTML = "";
+  $("#gf-history").innerHTML = "";
   $("#gf-preflight").innerHTML = "";
   $("#gf-handinfo").textContent = "";
   $("#gf-run").disabled = false;
   $("#gf-cancel").hidden = true;
   $("#gf-overlay").hidden = false;
   gfLoadEngines();
+  gfLoadHistory();
 }
 
 /* Рука сдана из прежней колоды. Сдавать её из новой молча -- честнее, чем
@@ -190,6 +192,35 @@ async function gfLoadPreflight() {
   }
 }
 
+async function gfLoadHistory() {
+  if (!gfDeck) return;
+  const deckId = gfDeck.id;
+  try {
+    const response = await api("/api/decks/" + deckId + "/simulations/history?limit=8");
+    if (!gfDeck || gfDeck.id !== deckId) return;
+    const runs = response.runs || [];
+    if (!runs.length) {
+      $("#gf-history").innerHTML = '<p class="meta">Сохранённых прогонов пока нет.</p>';
+      return;
+    }
+    $("#gf-history").innerHTML = "<h3>Последние прогоны</h3>" +
+      '<div class="statgrid">' + runs.map((run) => {
+        const summary = run.summary || {};
+        const outcome = summary.win_rate == null ? run.status : summary.win_rate + "% побед";
+        const when = (run.finished_at || run.created_at || "").replace("T", " ").slice(0, 19);
+        return '<div class="statbox"><h4>' + esc(run.engine) + " · " +
+          esc(run.engine_version || "—") + '</h4><div class="statbig">' + esc(outcome) +
+          '</div><div class="meta">' + esc(summary.games == null ? "—" : summary.games) +
+          " партий · seed " + esc(summary.seed == null ? "—" : summary.seed) +
+          "</div><div class=\"meta\">" + esc(when) + " · колода " + esc(run.deck_hash) +
+          "</div></div>";
+      }).join("") + "</div>";
+  } catch (error) {
+    $("#gf-history").innerHTML = '<p class="meta">История недоступна: ' +
+      esc(error.message) + "</p>";
+  }
+}
+
 async function gfLoadEngines() {
   try {
     const response = await api("/api/simulation/engines");
@@ -226,6 +257,7 @@ async function gfPoll(runId) {
       $("#gf-cancel").hidden = true;
       $("#gf-run").disabled = false;
       gfRenderSimulation(run.result);
+      setTimeout(gfLoadHistory, 300);
       return;
     }
     if (run.status === "failed" || run.status === "cancelled") {

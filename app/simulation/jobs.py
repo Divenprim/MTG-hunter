@@ -13,10 +13,11 @@ import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from .manager import EngineManager, default_manager
 from .models import SimulationRequest
+from .history import SimulationHistory, default_history
 
 
 def _now() -> str:
@@ -64,9 +65,11 @@ class SimulationJobManager:
         engines: EngineManager | None = None,
         max_workers: int = 1,
         retain: int = 100,
+        history: SimulationHistory | Callable[[], SimulationHistory] | None = None,
     ):
         self.engines = engines or default_manager()
         self.retain = max(1, int(retain))
+        self.history = history
         self._pool = ThreadPoolExecutor(
             max_workers=max(1, int(max_workers)), thread_name_prefix="mtgh-sim"
         )
@@ -113,11 +116,24 @@ class SimulationJobManager:
                 job.status = "failed"
                 job.error = str(exc)
                 job.finished_at = _now()
+                snapshot = job.snapshot()
+            self._record(snapshot, deck)
             return
         with self._lock:
             job.status = "completed"
             job.result = result
             job.finished_at = _now()
+            snapshot = job.snapshot()
+        self._record(snapshot, deck)
+
+    def _record(self, run: dict[str, Any], deck: dict[str, Any]) -> None:
+        if self.history is None:
+            return
+        try:
+            history = self.history() if callable(self.history) else self.history
+            history.record(run, deck)
+        except Exception:  # History must never turn a completed simulation into a failure.
+            return
 
     def get(self, job_id: str) -> dict[str, Any]:
         with self._lock:
@@ -159,7 +175,7 @@ class SimulationJobManager:
         self._pool.shutdown(wait=True, cancel_futures=True)
 
 
-_DEFAULT_JOBS = SimulationJobManager()
+_DEFAULT_JOBS = SimulationJobManager(history=default_history)
 
 
 def default_jobs() -> SimulationJobManager:

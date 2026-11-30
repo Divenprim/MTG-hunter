@@ -17,12 +17,14 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn('id="gf-cancel"', HTML)
         self.assertIn('id="gf-seed"', HTML)
         self.assertIn('id="gf-preflight"', HTML)
+        self.assertIn('id="gf-history"', HTML)
 
     def test_dialog_uses_the_new_api(self):
         self.assertIn("/api/simulation/engines", JS)
         self.assertIn('gfDeck.id + "/simulations"', JS)
         self.assertIn('/api/simulations/', JS)
         self.assertIn('/simulations/preflight?engine=', JS)
+        self.assertIn('/simulations/history?limit=', JS)
 
     def test_unavailable_engine_is_disabled_not_hidden(self):
         self.assertIn('engine.available ? "" : " disabled"', JS)
