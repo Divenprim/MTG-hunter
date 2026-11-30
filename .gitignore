@@ -14,6 +14,10 @@ data/*
 # Python
 .venv/
 __pycache__/
+engine-bridges/forge/build/
+engines/forge/*.jar
+engines/forge/runtime/
+engines/forge/forge/
 *.py[cod]
 *.egg-info/
 
