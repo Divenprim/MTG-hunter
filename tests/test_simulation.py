@@ -147,6 +147,31 @@ class TestForgeEngine(unittest.TestCase):
         got = engine.simulate(deck(), SimulationRequest())
         self.assertIn("несовместимая версия", got["error"])
 
+    def test_preflight_maps_pauper_and_rejects_short_deck(self):
+        engine = ForgeEngine(runner=lambda _request: {})
+        payload = deck(20, 20)
+        payload.update({"name": "Short", "format": "pauper"})
+        got = engine.preflight(payload)
+        self.assertFalse(got["ready"])
+        self.assertEqual(got["game_type"], "Constructed")
+        self.assertIn("минимум 60", " ".join(got["errors"]))
+
+    def test_preflight_accepts_complete_commander_deck(self):
+        engine = ForgeEngine(runner=lambda _request: {})
+        payload = {
+            "name": "Commander", "format": "commander",
+            "cards": [
+                {"name": "Kozilek", "quantity": 1, "section": "commander",
+                 "card": {"name": "Kozilek, the Great Distortion"}},
+                {"name": "Wastes", "quantity": 99, "section": "main",
+                 "card": {"name": "Wastes"}},
+            ],
+        }
+        got = engine.preflight(payload)
+        self.assertTrue(got["ready"], got)
+        self.assertEqual(got["deck"]["cards"], 100)
+        self.assertEqual(got["opponent"], "Kozilek + 99 Wastes")
+
 
 class TestForgeDeckExport(unittest.TestCase):
     def test_sections_and_quantities_survive_export(self):
@@ -239,6 +264,24 @@ class TestSimulationAPI(unittest.TestCase):
         self.assertEqual(simulation["engine"], "internal")
         self.assertEqual(simulation["request"]["seed"], 4)
         self.assertIn("coverage", simulation)
+
+    def test_preflight_endpoint_uses_saved_deck_payload(self):
+        payload = deck(20, 20)
+        payload.update({"name": "Short", "format": "pauper"})
+        with patch("app.main._deck_payload", return_value=payload):
+            got = main.decks_simulation_preflight("deck", "forge")
+        self.assertFalse(got["preflight"]["ready"])
+        self.assertEqual(got["preflight"]["game_type"], "Constructed")
+
+    def test_forge_run_stops_at_preflight_before_queue(self):
+        payload = deck(20, 20)
+        payload.update({"name": "Short", "format": "pauper"})
+        with patch("app.main._deck_payload", return_value=payload):
+            got = main.decks_simulation(
+                "deck", main.SimulationIn(engine="forge", games=1, background=True)
+            )
+        self.assertEqual(got.status_code, 422)
+        self.assertIn("минимум 60", got.body.decode("utf-8"))
 
     def test_legacy_endpoint_keeps_its_response_shape(self):
         with patch("app.main._deck_payload", return_value=deck()):

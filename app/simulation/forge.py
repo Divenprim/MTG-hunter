@@ -17,6 +17,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import forge_update, storage
+
 from .engine import SimulationEngine
 from .forge_deck import export_dck
 from .models import SimulationRequest
@@ -95,7 +97,7 @@ class ForgeEngine(SimulationEngine):
 
     def capabilities(self) -> dict[str, Any]:
         available, reason = self._availability()
-        return {
+        capabilities = {
             "id": self.engine_id,
             "title": self.title,
             "version": self.version,
@@ -119,6 +121,80 @@ class ForgeEngine(SimulationEngine):
                 "Forge CLI не сообщает ход победы и трассу действий",
                 "hand_size, turns и mulligan пока определяются самим Forge",
             ] if available else [reason]),
+        }
+        capabilities["update"] = forge_update.status(str(ROOT), storage.data_dir())
+        return capabilities
+
+    def preflight(self, deck: dict[str, Any]) -> dict[str, Any]:
+        available, reason = self._availability()
+        fmt = str(deck.get("format") or "constructed").strip().lower()
+        constructed = {
+            "", "constructed", "standard", "pioneer", "modern", "legacy",
+            "vintage", "pauper",
+        }
+        errors: list[str] = []
+        warnings: list[str] = []
+        if not available:
+            errors.append(reason)
+        if fmt in constructed:
+            game_type, expected = "Constructed", 60
+        elif fmt in {"commander", "edh"}:
+            game_type, expected = "Commander", 100
+        else:
+            game_type, expected = None, None
+            errors.append("Forge goldfish не поддерживает формат: " + (fmt or "—"))
+
+        counts = {"main": 0, "commander": 0, "side": 0, "maybe": 0}
+        unknown: list[str] = []
+        for row in deck.get("cards") or []:
+            quantity = max(0, int(row.get("quantity") or 0))
+            section = str(row.get("section") or "main").lower()
+            counts[section] = counts.get(section, 0) + quantity
+            if not row.get("card"):
+                name = str(row.get("name") or "").strip()
+                if name:
+                    unknown.append(name)
+        playable = counts["main"] + counts["commander"]
+        if game_type == "Constructed" and playable < 60:
+            errors.append(f"Для Constructed нужно минимум 60 карт, сейчас {playable}")
+        if game_type == "Commander":
+            if playable != 100:
+                errors.append(f"Для Commander нужно ровно 100 карт, сейчас {playable}")
+            if counts["commander"] not in {1, 2}:
+                errors.append(
+                    "Для Commander нужен один командир или партнёрская пара, сейчас %d"
+                    % counts["commander"]
+                )
+        if counts["side"]:
+            warnings.append(
+                f"Сайдборд ({counts['side']}) экспортируется, но в одиночном goldfish не используется"
+            )
+        if counts["maybe"]:
+            warnings.append(f"Раздел maybe ({counts['maybe']}) не участвует в симуляции")
+        if unknown:
+            warnings.append(
+                "В локальной базе не найдены: " + ", ".join(sorted(set(unknown)))
+                + "; Forge проверит их при загрузке"
+            )
+        return {
+            "ready": not errors,
+            "engine": self.engine_id,
+            "engine_available": available,
+            "format": fmt or "constructed",
+            "game_type": game_type,
+            "expected_cards": expected,
+            "errors": errors,
+            "warnings": warnings,
+            "deck": {
+                "name": deck.get("name"),
+                "cards": playable,
+                "sections": counts,
+                "unknown": sorted(set(unknown)),
+            },
+            "opponent": (
+                "Kozilek + 99 Wastes" if game_type == "Commander"
+                else "60 Wastes" if game_type == "Constructed" else None
+            ),
         }
 
     @staticmethod

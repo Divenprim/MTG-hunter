@@ -1865,6 +1865,18 @@ def simulation_engines() -> dict[str, Any]:
     return {"engines": simulation_manager().capabilities()}
 
 
+@app.get("/api/decks/{deck_id}/simulations/preflight")
+def decks_simulation_preflight(deck_id: str, engine: str = "forge") -> Any:
+    """Validate format, sections and runtime before starting a rules engine."""
+    try:
+        deck = _deck_payload(deck_id)
+        return {"preflight": simulation_manager().preflight(engine, deck)}
+    except DeckError as exc:
+        return _deck_error(exc)
+    except KeyError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc.args[0])})
+
+
 @app.post("/api/decks/{deck_id}/simulations")
 def decks_simulation(deck_id: str, payload: SimulationIn) -> Any:
     """Run one engine through the common simulation contract."""
@@ -1874,6 +1886,15 @@ def decks_simulation(deck_id: str, payload: SimulationIn) -> Any:
         return _deck_error(exc)
     try:
         request = _simulation_request(payload)
+        preflight = simulation_manager().preflight(payload.engine, deck)
+        if not preflight.get("ready"):
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": "; ".join(preflight.get("errors") or ["Колода не готова"]),
+                    "preflight": preflight,
+                },
+            )
         if payload.background:
             return {"run": simulation_jobs().submit(payload.engine, deck, request)}
         result = simulation_manager().run(payload.engine, deck, request)

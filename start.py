@@ -26,7 +26,7 @@ import sys
 import time
 import urllib.request
 
-from app import update
+from app import forge_update, update
 from netutil import lan_addresses
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -335,8 +335,9 @@ def check_for_update() -> None:
 
     if decided is None:
         say("")
-        say("Проверять обновления при запуске? Это один запрос к GitHub,")
-        say("никаких данных о вас он не передаёт. Ответ запомню.")
+        say("Проверять обновления при запуске? Это запросы к GitHub для")
+        say("программы и установленных дополнительных компонентов;")
+        say("никаких данных о вас они не передают. Ответ запомню.")
         allow = _ask("Проверять")
         if allow is None:
             say("[обновление] спросить негде — в этот раз не проверяю")
@@ -397,6 +398,26 @@ def check_for_update() -> None:
         say("[обновление] программа запустится на прежней версии")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def check_forge_update() -> None:
+    """Check the installed Simulation Pack without downloading an update."""
+    if not update.may_check(_settings_read()):
+        return
+    if not forge_update.installed_version(ROOT):
+        return
+    try:
+        result = forge_update.check(ROOT, DATA, _fetch)
+    except Exception as exc:
+        say("[Forge] не вышло проверить обновление: %s" % exc)
+        return
+    current = result.get("current_version") or "?"
+    latest = result.get("latest_version") or "?"
+    if result.get("update_available"):
+        say("[Forge] доступна версия %s (установлена %s); обновление можно "
+            "запустить из интерфейса" % (latest, current))
+    else:
+        say("[Forge] установлена актуальная версия %s" % current)
 
 
 def prepare_ssl() -> list[str]:
@@ -564,6 +585,11 @@ def main(argv: list[str]) -> int:
         raise
     except Exception as exc:                     # обновление не ломает запуск
         say("[обновление] пропускаю: %s" % exc)
+
+    try:
+        check_forge_update()
+    except Exception as exc:
+        say("[Forge] проверку обновления пропускаю: %s" % exc)
 
     try:
         code = serve(host, port, ssl, open_browser=open_browser)

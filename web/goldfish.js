@@ -20,6 +20,7 @@ let gfHandSize = 7;
 let gfEngines = [];
 let gfRunId = null;
 let gfPollTimer = null;
+let gfPreflightToken = 0;
 
 function openGoldfish(deck) {
   if (gfPollTimer) clearTimeout(gfPollTimer);
@@ -32,6 +33,7 @@ function openGoldfish(deck) {
   $("#gf-title").textContent = "Голдфишинг — " + deck.name;
   $("#gf-hand").innerHTML = "";
   $("#gf-stats").innerHTML = "";
+  $("#gf-preflight").innerHTML = "";
   $("#gf-handinfo").textContent = "";
   $("#gf-run").disabled = false;
   $("#gf-cancel").hidden = true;
@@ -123,9 +125,14 @@ function gfEngineInfo() {
   const id = $("#gf-engine").value;
   const engine = gfEngines.find((item) => item.id === id);
   if (!engine) return;
+  const update = engine.update || {};
+  const updateText = update.update_available
+    ? " · доступен Forge " + update.latest_version
+    : (update.checked_at ? " · Forge актуален" : "");
   const detail = engine.available
     ? ((engine.rules_engine ? "Полный rules engine" : "Быстрая эвристика") +
       " · версия " + (engine.version || "—") +
+      updateText +
       ((engine.limits || []).length ? " · " + engine.limits.join("; ") : ""))
     : (engine.reason || "движок недоступен");
   $("#gf-engine-info").textContent = detail;
@@ -142,6 +149,47 @@ function gfConfigureGames() {
   ).join("");
 }
 
+function gfRenderPreflight(preflight) {
+  const deck = preflight.deck || {};
+  const sections = deck.sections || {};
+  const errors = preflight.errors || [];
+  const warnings = preflight.warnings || [];
+  const cls = errors.length ? " bad" : "";
+  $("#gf-preflight").innerHTML = '<div class="gfnote' + cls + '"><b>' +
+    (preflight.ready ? "Готово к Forge" : "Forge не запустится") + "</b> · " +
+    esc(preflight.game_type || "—") + " · " + esc(deck.cards == null ? "—" : deck.cards) +
+    " карт · соперник: " + esc(preflight.opponent || "—") +
+    (sections.side ? " · сайдборд " + esc(sections.side) : "") +
+    (errors.length ? "<ul><li>" + errors.map(esc).join("</li><li>") + "</li></ul>" : "") +
+    (warnings.length ? "<ul><li>" + warnings.map(esc).join("</li><li>") + "</li></ul>" : "") +
+    "</div>";
+}
+
+async function gfLoadPreflight() {
+  if (!gfDeck) return;
+  const engine = $("#gf-engine").value || "internal";
+  const token = ++gfPreflightToken;
+  if (engine === "internal") {
+    $("#gf-preflight").innerHTML = "";
+    $("#gf-run").disabled = false;
+    return;
+  }
+  $("#gf-run").disabled = true;
+  $("#gf-preflight").innerHTML = '<p class="meta spinner">проверяю колоду и Forge…</p>';
+  try {
+    const response = await api("/api/decks/" + gfDeck.id +
+      "/simulations/preflight?engine=" + encodeURIComponent(engine));
+    if (token !== gfPreflightToken || !gfDeck) return;
+    gfRenderPreflight(response.preflight);
+    $("#gf-run").disabled = !response.preflight.ready;
+  } catch (error) {
+    if (token !== gfPreflightToken) return;
+    $("#gf-preflight").innerHTML = '<div class="gfnote bad">Проверка не выполнена: ' +
+      esc(error.message) + "</div>";
+    $("#gf-run").disabled = true;
+  }
+}
+
 async function gfLoadEngines() {
   try {
     const response = await api("/api/simulation/engines");
@@ -156,6 +204,7 @@ async function gfLoadEngines() {
     if (first) $("#gf-engine").value = first.id;
     gfConfigureGames();
     gfEngineInfo();
+    gfLoadPreflight();
   } catch (error) {
     $("#gf-engine-info").textContent = "Не удалось получить список движков";
   }
@@ -164,6 +213,7 @@ async function gfLoadEngines() {
 $("#gf-engine").addEventListener("change", () => {
   gfConfigureGames();
   gfEngineInfo();
+  gfLoadPreflight();
 });
 
 async function gfPoll(runId) {

@@ -32,6 +32,9 @@ class EngineManager:
         except KeyError as exc:
             raise KeyError("unknown simulation engine: " + engine_id) from exc
 
+    def preflight(self, engine_id: str, deck: dict[str, Any]) -> dict[str, Any]:
+        return self.get(engine_id).preflight(deck)
+
     def run(
         self,
         engine_id: str,

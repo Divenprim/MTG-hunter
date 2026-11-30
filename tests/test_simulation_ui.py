@@ -16,11 +16,13 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn('id="gf-engine-info"', HTML)
         self.assertIn('id="gf-cancel"', HTML)
         self.assertIn('id="gf-seed"', HTML)
+        self.assertIn('id="gf-preflight"', HTML)
 
     def test_dialog_uses_the_new_api(self):
         self.assertIn("/api/simulation/engines", JS)
         self.assertIn('gfDeck.id + "/simulations"', JS)
         self.assertIn('/api/simulations/', JS)
+        self.assertIn('/simulations/preflight?engine=', JS)
 
     def test_unavailable_engine_is_disabled_not_hidden(self):
         self.assertIn('engine.available ? "" : " disabled"', JS)
@@ -30,6 +32,7 @@ class TestSimulationUI(unittest.TestCase):
         for field in ("win_rate", "games_completed", "duration_ms", "engine_version", "result.seed"):
             self.assertIn(field, JS)
         self.assertIn("recommended_games", JS)
+        self.assertIn("update.update_available", JS)
 
 
 if __name__ == "__main__":

@@ -31,3 +31,17 @@ class SimulationEngine(ABC):
             "unknown": [name for name in unknown if name],
             "cards": sum(int(row.get("quantity") or 0) for row in cards),
         }
+
+    def preflight(self, deck: dict[str, Any]) -> dict[str, Any]:
+        """Explain whether a deck can be submitted before expensive work starts."""
+        validation = self.validate_deck(deck)
+        errors = [] if validation["valid"] else [
+            "Не найдены карты: " + ", ".join(validation["unknown"])
+        ]
+        return {
+            "ready": not errors,
+            "engine": self.engine_id,
+            "errors": errors,
+            "warnings": [],
+            "deck": validation,
+        }
