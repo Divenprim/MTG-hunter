@@ -30,6 +30,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Long-lived Forge process. Card data is initialized exactly once. */
 public final class PersistentWorker {
@@ -121,7 +123,7 @@ public final class PersistentWorker {
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("protocol", PROTOCOL);
-            response.put("engine_version", "forge-worker");
+            response.put("engine_version", forgeVersion());
             response.put("coverage", coverage(deckPayload));
             response.put("result", result);
             response.put("warnings", List.of(
@@ -190,6 +192,13 @@ public final class PersistentWorker {
         if ("Commander".equals(type)) return "[metadata]\nName=Goldfish\nDeck Type=Commander\n\n"
                 + "[Commander]\n1 Kozilek, the Great Distortion\n\n[Main]\n99 Wastes\n";
         return "[metadata]\nName=Goldfish\n\n[Main]\n60 Wastes\n";
+    }
+
+    private static String forgeVersion() {
+        String classPath = System.getProperty("java.class.path", "");
+        Matcher version = Pattern.compile(
+                "forge-gui-desktop-([0-9]+(?:\\.[0-9]+)+)").matcher(classPath);
+        return version.find() ? "forge-" + version.group(1) : "forge-worker";
     }
 
     private static Map<String, Object> coverage(Map<String, Object> deck) {
