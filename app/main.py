@@ -49,6 +49,7 @@ from .messages import drafts_for_plan
 from .simulation import (
     SimulationRequest, default_jobs as simulation_jobs,
     default_history as simulation_history, default_manager as simulation_manager,
+    experiment_summary, games_page as simulation_games_page,
 )
 from .topdeck import Offer, Seller, TopdeckClient
 
@@ -1948,6 +1949,53 @@ def simulation_history_run(run_id: str) -> Any:
     if found is None:
         return JSONResponse(status_code=404, content={"detail": "Прогон не найден"})
     return {"run": found}
+
+
+def _experiment(run_id: str) -> dict[str, Any] | None:
+    """Find an active run first, then fall back to durable history."""
+    try:
+        return simulation_jobs().get(run_id)
+    except KeyError:
+        return simulation_history().get(run_id)
+
+
+@app.post("/api/decks/{deck_id}/experiments")
+def decks_experiment(deck_id: str, payload: SimulationIn) -> Any:
+    """Start a durable background experiment for UI and external agents."""
+    payload.background = True
+    return decks_simulation(deck_id, payload)
+
+
+@app.get("/api/experiments/{run_id}")
+def experiment_run(run_id: str) -> Any:
+    """Return one active or stored experiment, including its deck snapshot."""
+    found = _experiment(run_id)
+    if found is None:
+        return JSONResponse(status_code=404, content={"detail": "Эксперимент не найден"})
+    return {"experiment": found}
+
+
+@app.get("/api/experiments/{run_id}/summary")
+def experiment_run_summary(run_id: str) -> Any:
+    """Return compact metrics and the available observability level."""
+    found = _experiment(run_id)
+    if found is None:
+        return JSONResponse(status_code=404, content={"detail": "Эксперимент не найден"})
+    return {"summary": experiment_summary(found)}
+
+
+@app.get("/api/experiments/{run_id}/games")
+def experiment_run_games(
+    run_id: str, offset: int = 0, limit: int = 100, outcome: str | None = None,
+) -> Any:
+    """Return paginated per-game outcomes without claiming action traces."""
+    found = _experiment(run_id)
+    if found is None:
+        return JSONResponse(status_code=404, content={"detail": "Эксперимент не найден"})
+    try:
+        return simulation_games_page(found, offset, limit, outcome)
+    except (TypeError, ValueError) as exc:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
 @app.post("/api/decks/{deck_id}/goldfish")

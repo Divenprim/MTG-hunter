@@ -113,16 +113,33 @@ public final class Main {
 
             List<Integer> observedTurns = integerMatches(TURN, output);
             List<Integer> winningTurns = new ArrayList<>();
+            List<Map<String, Object>> gameRecords = new ArrayList<>();
             int wins = 0, losses = 0, draws = 0, gameIndex = 0;
             Matcher matcher = RESULT.matcher(output);
             while (matcher.find()) {
                 String winner = matcher.group(1);
-                if (winner == null) draws++;
+                String outcome;
+                if (winner == null) {
+                    draws++;
+                    outcome = "draw";
+                }
                 else if (winner.startsWith("Ai(1)-")) {
                     wins++;
+                    outcome = "win";
                     if (gameIndex < observedTurns.size()) winningTurns.add(observedTurns.get(gameIndex));
                 }
-                else losses++;
+                else {
+                    losses++;
+                    outcome = "loss";
+                }
+                Map<String, Object> record = new LinkedHashMap<>();
+                record.put("index", gameIndex + 1);
+                record.put("outcome", outcome);
+                record.put("turn", gameIndex < observedTurns.size() ? observedTurns.get(gameIndex) : null);
+                record.put("end_reason", null);
+                record.put("trace_available", false);
+                record.put("replay", Map.of("seed", seed, "game_index", gameIndex + 1));
+                gameRecords.add(record);
                 gameIndex++;
             }
             int completedGames = wins + losses + draws;
@@ -145,6 +162,7 @@ public final class Main {
             result.put("win_turn_distribution", turnDistribution(winningTurns));
             result.put("median_win_turn", median(winningTurns));
             result.put("average_win_turn", average(winningTurns));
+            result.put("game_records", gameRecords);
             result.put("traces", List.of());
 
             Map<String, Object> coverage = coverage(deck);

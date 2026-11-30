@@ -200,6 +200,33 @@ class TestForgeDeckExport(unittest.TestCase):
         self.assertNotIn("Black Lotus", text)
         self.assertIn("не участвует", warnings[0])
 
+    def test_legality_format_is_exported_as_a_forge_deck_type(self):
+        text, warnings = export_dck({
+            "name": "Pioneer deck", "format": "pioneer",
+            "cards": [{"name": "Forest", "quantity": 60, "section": "main"}],
+        })
+        self.assertIn("Deck Type=Constructed", text)
+        self.assertNotIn("Deck Type=pioneer", text)
+        self.assertEqual(warnings, [])
+
+    def test_multiface_names_follow_forge_deck_list_conventions(self):
+        text, _warnings = export_dck({"cards": [
+            {"quantity": 1, "section": "main", "card": {
+                "name": "Bala Ged Recovery // Bala Ged Sanctuary",
+                "type_line": "Sorcery // Land",
+            }},
+            {"quantity": 1, "section": "main", "card": {
+                "name": "Fae of Wishes // Granted",
+                "type_line": "Creature — Faerie Wizard // Sorcery — Adventure",
+            }},
+            {"quantity": 1, "section": "main", "card": {
+                "name": "Fire // Ice", "type_line": "Instant // Instant",
+            }},
+        ]})
+        self.assertIn("1 Bala Ged Recovery\n", text)
+        self.assertIn("1 Fae of Wishes\n", text)
+        self.assertIn("1 Fire // Ice\n", text)
+
 
 class BlockingEngine(FakeEngine):
     engine_id = "blocking"

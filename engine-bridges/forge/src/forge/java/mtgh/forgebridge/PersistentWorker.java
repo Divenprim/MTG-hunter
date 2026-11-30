@@ -93,7 +93,7 @@ public final class PersistentWorker {
             Captured<RunResult> captured = capture(() -> runGames(
                     DeckSerializer.fromFile(candidatePath.toFile()),
                     DeckSerializer.fromFile(opponentPath.toFile()),
-                    gameType, requested, gameTimeout
+                    gameType, requested, gameTimeout, seed
             ));
             List<String> unsupported = Main.unsupportedNames(captured.output);
             if (!unsupported.isEmpty()) {
@@ -119,6 +119,7 @@ public final class PersistentWorker {
             result.put("median_win_turn", Main.median(run.winningTurns));
             result.put("average_win_turn", Main.average(run.winningTurns));
             result.put("end_reasons", run.endReasons);
+            result.put("game_records", run.games);
             result.put("traces", List.of());
 
             Map<String, Object> response = new LinkedHashMap<>();
@@ -127,7 +128,7 @@ public final class PersistentWorker {
             response.put("coverage", coverage(deckPayload));
             response.put("result", result);
             response.put("warnings", List.of(
-                    "Persistent Forge worker reports game outcomes and turns but not an action trace",
+                    "Persistent Forge worker reports each game outcome and turn but not an action trace",
                     "Goldfish opponent is AI-controlled and can still take game actions",
                     "Requested hand_size, turns and mulligan are not enforced yet"
             ));
@@ -138,7 +139,8 @@ public final class PersistentWorker {
     }
 
     private static RunResult runGames(
-            Deck candidate, Deck opponent, GameType gameType, int games, int gameTimeout) {
+            Deck candidate, Deck opponent, GameType gameType, int games, int gameTimeout,
+            long runSeed) {
         if (candidate == null || opponent == null) throw new IllegalArgumentException("Forge could not load a deck");
         GameRules rules = new GameRules(gameType);
         rules.setAppliedVariants(EnumSet.of(gameType));
@@ -163,10 +165,20 @@ public final class PersistentWorker {
             } else result.losses++;
             String reason = String.valueOf(outcome.getWinCondition());
             result.endReasons.put(reason, result.endReasons.getOrDefault(reason, 0) + 1);
+            String gameResult = outcome.isDraw() ? "draw"
+                    : outcome.isWinner(candidatePlayer) ? "win" : "loss";
+            Map<String, Object> record = new LinkedHashMap<>();
+            record.put("index", index + 1);
+            record.put("outcome", gameResult);
+            record.put("turn", turn);
+            record.put("end_reason", reason);
+            record.put("trace_available", false);
+            record.put("replay", Map.of("seed", runSeed, "game_index", index + 1));
+            result.games.add(record);
             send(Map.of(
                     "type", "progress", "completed", index + 1, "games", games,
                     "wins", result.wins, "losses", result.losses, "draws", result.draws,
-                    "turn", turn
+                    "turn", turn, "outcome", gameResult, "end_reason", reason
             ));
             if (!game.isGameOver()) game.setGameOver(GameEndReason.Draw);
         }
@@ -258,5 +270,6 @@ public final class PersistentWorker {
         int draws;
         final List<Integer> winningTurns = new ArrayList<>();
         final Map<String, Integer> endReasons = new LinkedHashMap<>();
+        final List<Map<String, Object>> games = new ArrayList<>();
     }
 }

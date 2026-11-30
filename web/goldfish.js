@@ -405,6 +405,36 @@ function gfRenderWinCurve(turns) {
     '</div><p class="meta">Высота столбца — доля всех партий, выигранных не позднее указанного хода.</p></section>';
 }
 
+function gfRenderGameRecords(result) {
+  const records = Array.isArray(result.game_records) ? result.game_records : [];
+  if (!records.length) {
+    return '<section class="gf-games"><h4>Отдельные партии</h4>' +
+      '<p class="meta">Движок вернул только общую статистику. Записей отдельных партий нет.</p></section>';
+  }
+  const shown = records.slice(0, 20);
+  const labels = {win: "Победа", loss: "Поражение", draw: "Ничья", unknown: "Неизвестно"};
+  const rows = shown.map((game, position) => {
+    const outcome = String(game.outcome || "unknown").toLowerCase();
+    const replay = game.replay || {};
+    return '<tr class="' + esc(outcome) + '"><td>' + esc(game.index || position + 1) +
+      '</td><td><b>' + esc(labels[outcome] || labels.unknown) + '</b></td><td>' +
+      esc(game.turn == null ? "—" : game.turn) + '</td><td>' +
+      esc(game.end_reason || "—") + '</td><td><code>' +
+      esc(replay.seed == null ? result.seed == null ? "—" : result.seed : replay.seed) +
+      '</code></td></tr>';
+  }).join("");
+  const omitted = records.length > shown.length
+    ? '<p class="meta">Показаны первые ' + shown.length + ' из ' + records.length +
+      '. Полный список доступен через API эксперимента.</p>' : "";
+  const traced = records.filter((game) => game.trace_available).length;
+  return '<details class="gf-games" open><summary>Отдельные партии — ' + records.length +
+    '</summary><div class="gf-table-wrap"><table><thead><tr><th>№</th><th>Итог</th>' +
+    '<th>Ход</th><th>Причина завершения</th><th>Seed</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' + omitted +
+    '<p class="meta"><b>Уровень данных:</b> итоги партий. Полная последовательность действий ' +
+    (traced === records.length ? "доступна." : "пока не записывается Forge.") + '</p></details>';
+}
+
 function gfRenderSimulation(simulation) {
   if (simulation.engine === "internal" && simulation.goldfish) {
     gfRenderStats(simulation.goldfish);
@@ -470,6 +500,7 @@ function gfRenderSimulation(simulation) {
       esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
       esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
     gfRenderWinCurve(turns) +
+    gfRenderGameRecords(result) +
     '<div class="gf-next"><h4>Как читать результат</h4><ol>' +
       '<li><b>Победы</b> показывают, завершает ли колода свой план без нормального сопротивления.</li>' +
       '<li><b>Медианный ход</b> — типичная скорость только выигранных партий.</li>' +

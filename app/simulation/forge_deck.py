@@ -10,9 +10,47 @@ SECTION_NAMES = {
     "side": "Sideboard",
 }
 
+CONSTRUCTED_FORMATS = {
+    "", "constructed", "standard", "pioneer", "modern", "legacy",
+    "vintage", "pauper",
+}
+
 
 def _one_line(value: Any) -> str:
     return " ".join(str(value or "").replace("=", "-").splitlines()).strip()
+
+
+def _deck_type(value: Any) -> str:
+    """Use Forge's deck type enum, not MTG Hunter's legality label."""
+    fmt = _one_line(value).lower()
+    if fmt in {"commander", "edh"}:
+        return "Commander"
+    if fmt in CONSTRUCTED_FORMATS:
+        return "Constructed"
+    # Preflight rejects unsupported formats before export.  Keeping a readable
+    # value here makes direct callers fail explicitly inside Forge as well.
+    return _one_line(value) or "Constructed"
+
+
+def _card_name(card: dict[str, Any], fallback: Any) -> str:
+    """Translate Scryfall-style multiface names to Forge deck-list names.
+
+    Forge indexes modal/transform/adventure cards by their front face, while
+    true split spells such as ``Fire // Ice`` keep the combined name.
+    """
+    name = _one_line(card.get("name") or fallback)
+    if " // " not in name:
+        return name
+    types = _one_line(card.get("type_line"))
+    halves = [part.strip() for part in types.split(" // ")]
+    first_kind = halves[0].split(" — ", 1)[0].split(" ", 1)[0].lower() if halves else ""
+    is_true_split = (
+        len(halves) == 2
+        and first_kind in {"instant", "sorcery"}
+        and "land" not in halves[1].lower()
+        and "adventure" not in halves[1].lower()
+    )
+    return name if is_true_split else name.split(" // ", 1)[0]
 
 
 def export_dck(deck: dict[str, Any]) -> tuple[str, list[str]]:
@@ -33,7 +71,7 @@ def export_dck(deck: dict[str, Any]) -> tuple[str, list[str]]:
             continue
         section = (row.get("section") or "main").lower()
         card = row.get("card") or {}
-        name = _one_line(card.get("name") or row.get("name"))
+        name = _card_name(card, row.get("name"))
         if not name:
             warnings.append("строка колоды без имени пропущена")
             continue
@@ -43,7 +81,7 @@ def export_dck(deck: dict[str, Any]) -> tuple[str, list[str]]:
         buckets[section].append((name, quantity))
 
     title = _one_line(deck.get("name")) or "MTG Hunter deck"
-    fmt = _one_line(deck.get("format")) or "constructed"
+    fmt = _deck_type(deck.get("format"))
     lines = [
         "[metadata]",
         f"Name={title}",

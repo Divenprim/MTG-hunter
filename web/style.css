@@ -1105,6 +1105,22 @@ label.filebtn input { position: absolute; left: -9999px; }
   position: absolute; left: 0; right: 0; bottom: -17px; text-align: center;
   color: var(--text-dim); font-size: 10px; font-style: normal;
 }
+.gf-games {
+  margin: 16px 0 12px; padding: 12px 15px; border: 1px solid var(--line);
+  border-radius: 7px; background: var(--bg-sunk);
+}
+.gf-games > summary { cursor: pointer; font-weight: 600; }
+.gf-table-wrap { overflow-x: auto; margin-top: 10px; }
+.gf-games table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.gf-games th, .gf-games td {
+  padding: 6px 9px; border-bottom: 1px solid var(--line); text-align: left;
+  white-space: nowrap;
+}
+.gf-games th { color: var(--text-dim); font-weight: 500; }
+.gf-games tr.win b { color: var(--good); }
+.gf-games tr.loss b { color: var(--bad); }
+.gf-games tr.draw b { color: var(--warn); }
+.gf-games code { color: var(--text-dim); }
 @media (max-width: 700px) {
   .gf-mode-card { display: block; }
   .gf-mode-card span { display: block; margin-top: 5px; }
