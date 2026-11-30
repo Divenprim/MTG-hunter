@@ -65,7 +65,7 @@ COLLECTION_PATH = os.path.join(DATA_DIR, "collection.json")
 # настройки прямо в рабочую копию.
 SETTINGS_PATH = os.path.join(storage.data_dir(), "settings.json")
 
-app = FastAPI(title="MTG Hunter", version="1.39.1")
+app = FastAPI(title="MTG Hunter", version="1.40.0")
 
 _db: CardDB | None = None
 _sets: SetIndex | None = None
