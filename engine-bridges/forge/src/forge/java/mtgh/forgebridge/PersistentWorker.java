@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package mtgh.forgebridge;
 
+import com.google.common.eventbus.Subscribe;
 import forge.GuiDesktop;
 import forge.deck.Deck;
 import forge.deck.io.DeckSerializer;
@@ -10,6 +11,18 @@ import forge.game.GameOutcome;
 import forge.game.GameRules;
 import forge.game.GameType;
 import forge.game.Match;
+import forge.game.card.CardView;
+import forge.game.event.GameEvent;
+import forge.game.event.GameEventCardChangeZone;
+import forge.game.event.GameEventCardTapped;
+import forge.game.event.GameEventGameOutcome;
+import forge.game.event.GameEventLandPlayed;
+import forge.game.event.GameEventMulligan;
+import forge.game.event.GameEventPlayerDamaged;
+import forge.game.event.GameEventPlayerLivesChanged;
+import forge.game.event.GameEventSpellAbilityCast;
+import forge.game.event.GameEventSpellResolved;
+import forge.game.event.GameEventTurnBegan;
 import forge.game.player.RegisteredPlayer;
 import forge.gui.GuiBase;
 import forge.model.FModel;
@@ -36,7 +49,10 @@ import java.util.regex.Pattern;
 /** Long-lived Forge process. Card data is initialized exactly once. */
 public final class PersistentWorker {
     private static final int PROTOCOL = 1;
-    private static final PrintStream WIRE = System.out;
+    // The JSON-lines protocol is always UTF-8, independently of the Windows
+    // console code page inherited by the JVM.
+    private static final PrintStream WIRE = new PrintStream(
+            System.out, true, StandardCharsets.UTF_8);
 
     private PersistentWorker() {}
 
@@ -120,7 +136,7 @@ public final class PersistentWorker {
             result.put("average_win_turn", Main.average(run.winningTurns));
             result.put("end_reasons", run.endReasons);
             result.put("game_records", run.games);
-            result.put("traces", List.of());
+            result.put("trace_schema", "mtgh-forge-events-v1");
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("protocol", PROTOCOL);
@@ -128,7 +144,7 @@ public final class PersistentWorker {
             response.put("coverage", coverage(deckPayload));
             response.put("result", result);
             response.put("warnings", List.of(
-                    "Persistent Forge worker reports each game outcome and turn but not an action trace",
+                    "Forge event traces contain game actions but not the AI's private deliberation or every priority pass",
                     "Goldfish opponent is AI-controlled and can still take game actions",
                     "Requested hand_size, turns and mulligan are not enforced yet"
             ));
@@ -155,6 +171,8 @@ public final class PersistentWorker {
             Match match = new Match(rules, players, "MTG Hunter");
             Game game = match.createGame();
             game.setNoGUIUser();
+            TraceCollector trace = new TraceCollector(index + 1);
+            game.subscribeToEvents(trace);
             match.startGame(game);
             GameOutcome outcome = game.getOutcome();
             int turn = outcome.getLastTurnNumber();
@@ -172,7 +190,10 @@ public final class PersistentWorker {
             record.put("outcome", gameResult);
             record.put("turn", turn);
             record.put("end_reason", reason);
-            record.put("trace_available", false);
+            record.put("trace_available", !trace.actions.isEmpty());
+            record.put("trace_schema", "mtgh-forge-events-v1");
+            record.put("actions", trace.actions);
+            record.put("trace_truncated", trace.truncated);
             record.put("replay", Map.of("seed", runSeed, "game_index", index + 1));
             result.games.add(record);
             send(Map.of(
@@ -263,6 +284,99 @@ public final class PersistentWorker {
 
     private interface ThrowingSupplier<T> { T get() throws Exception; }
     private record Captured<T>(T value, String output) {}
+
+    /** Key public game events. This records facts, never inferred AI intent. */
+    private static final class TraceCollector {
+        private static final int LIMIT = 5000;
+        final int gameIndex;
+        final List<Map<String, Object>> actions = new ArrayList<>();
+        int turn;
+        boolean truncated;
+
+        TraceCollector(int gameIndex) { this.gameIndex = gameIndex; }
+
+        @Subscribe
+        public void receive(GameEvent event) {
+            if (actions.size() >= LIMIT) {
+                truncated = true;
+                return;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("sequence", actions.size() + 1);
+            row.put("turn", turn);
+            if (event instanceof GameEventTurnBegan value) {
+                turn = value.turnNumber();
+                row.put("turn", turn);
+                row.put("type", "turn_began");
+                row.put("player", playerName(value.turnOwner()));
+            } else if (event instanceof GameEventMulligan value) {
+                row.put("type", "mulligan");
+                row.put("player", playerName(value.player()));
+            } else if (event instanceof GameEventLandPlayed value) {
+                row.put("type", "land_played");
+                row.put("player", playerName(value.player()));
+                row.put("card", cardName(value.land()));
+            } else if (event instanceof GameEventSpellAbilityCast value) {
+                row.put("type", "spell_cast");
+                CardView card = value.sa() == null ? null : value.sa().getHostCard();
+                row.put("player", card == null ? null : playerName(card.getController()));
+                row.put("card", cardName(card));
+                row.put("description", value.sa() == null ? null : value.sa().getDescription());
+                row.put("targets", blankToNull(value.targetDescription()));
+                row.put("stack_index", value.stackIndex());
+            } else if (event instanceof GameEventSpellResolved value) {
+                row.put("type", value.hasFizzled() ? "spell_fizzled" : "spell_resolved");
+                CardView card = value.spell() == null ? null : value.spell().getHostCard();
+                row.put("player", card == null ? null : playerName(card.getController()));
+                row.put("card", cardName(card));
+                row.put("description", blankToNull(value.stackDescription()));
+            } else if (event instanceof GameEventCardChangeZone value) {
+                row.put("type", "zone_changed");
+                row.put("player", value.card() == null ? null : playerName(value.card().getOwner()));
+                row.put("card", cardName(value.card()));
+                row.put("from", value.from() == null ? null : String.valueOf(value.from().zoneType()));
+                row.put("to", value.to() == null ? null : String.valueOf(value.to().zoneType()));
+            } else if (event instanceof GameEventCardTapped value) {
+                row.put("type", value.tapped() ? "card_tapped" : "card_untapped");
+                row.put("player", value.card() == null ? null : playerName(value.card().getController()));
+                row.put("card", cardName(value.card()));
+            } else if (event instanceof GameEventPlayerDamaged value) {
+                row.put("type", "player_damaged");
+                row.put("player", playerName(value.target()));
+                row.put("source", cardName(value.source()));
+                row.put("amount", value.amount());
+                row.put("combat", value.combat());
+                row.put("infect", value.infect());
+            } else if (event instanceof GameEventPlayerLivesChanged value) {
+                row.put("type", "life_changed");
+                row.put("player", playerName(value.player()));
+                row.put("from", value.oldLives());
+                row.put("to", value.newLives());
+            } else if (event instanceof GameEventGameOutcome value) {
+                row.put("type", "game_finished");
+                row.put("turn", value.lastTurnNumber());
+                row.put("winner", blankToNull(value.winningPlayerName()));
+                row.put("summary", blankToNull(value.matchSummary()));
+            } else {
+                return;
+            }
+            actions.add(row);
+        }
+
+        private static String cardName(CardView card) {
+            if (card == null) return null;
+            String oracle = card.getOracleName();
+            return blankToNull(oracle) == null ? blankToNull(card.getName()) : oracle;
+        }
+
+        private static String playerName(Object player) {
+            return player == null ? null : blankToNull(String.valueOf(player));
+        }
+
+        private static String blankToNull(String value) {
+            return value == null || value.isBlank() ? null : value;
+        }
+    }
 
     private static final class RunResult {
         int wins;

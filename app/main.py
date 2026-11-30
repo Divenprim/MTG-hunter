@@ -49,7 +49,8 @@ from .messages import drafts_for_plan
 from .simulation import (
     SimulationRequest, default_jobs as simulation_jobs,
     default_history as simulation_history, default_manager as simulation_manager,
-    experiment_summary, games_page as simulation_games_page,
+    experiment_summary, game_detail as simulation_game_detail,
+    games_page as simulation_games_page,
 )
 from .topdeck import Offer, Seller, TopdeckClient
 
@@ -1996,6 +1997,18 @@ def experiment_run_games(
         return simulation_games_page(found, offset, limit, outcome)
     except (TypeError, ValueError) as exc:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.get("/api/experiments/{run_id}/games/{game_index}")
+def experiment_run_game(run_id: str, game_index: int) -> Any:
+    """Return the factual Forge event trace for one game, when available."""
+    found = _experiment(run_id)
+    if found is None:
+        return JSONResponse(status_code=404, content={"detail": "Эксперимент не найден"})
+    detail = simulation_game_detail(found, game_index)
+    if detail is None:
+        return JSONResponse(status_code=404, content={"detail": "Партия не найдена"})
+    return detail
 
 
 @app.post("/api/decks/{deck_id}/goldfish")

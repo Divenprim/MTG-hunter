@@ -46,6 +46,10 @@ def game_records(run: dict[str, Any]) -> list[dict[str, Any]]:
             "end_reason": str(raw.get("end_reason") or "") or None,
             "replay": raw.get("replay") if isinstance(raw.get("replay"), dict) else None,
             "trace_available": bool(raw.get("trace_available", False)),
+            "trace_schema": str(raw.get("trace_schema") or "") or None,
+            "trace_truncated": bool(raw.get("trace_truncated", False)),
+            "action_count": len(raw.get("actions"))
+            if isinstance(raw.get("actions"), list) else 0,
         })
     return records
 
@@ -112,3 +116,41 @@ def games_page(
         "total": len(rows),
         "games": rows[start:start + size],
     }
+
+
+def game_detail(run: dict[str, Any], index: int) -> dict[str, Any] | None:
+    """Return one game's event trace while discarding malformed event rows."""
+    wanted = int(index)
+    raw_rows = simulation_result(run).get("game_records")
+    if not isinstance(raw_rows, list):
+        return None
+    for position, raw in enumerate(raw_rows, 1):
+        if not isinstance(raw, dict):
+            continue
+        try:
+            current = int(raw.get("index") or position)
+        except (TypeError, ValueError):
+            current = position
+        if current != wanted:
+            continue
+        base = next((row for row in game_records(run) if row["index"] == current), None)
+        if base is None:
+            return None
+        actions = []
+        for action in raw.get("actions") or []:
+            if not isinstance(action, dict):
+                continue
+            clean = {
+                str(key): value for key, value in action.items()
+                if isinstance(key, str) and (
+                    value is None or isinstance(value, (str, int, float, bool))
+                )
+            }
+            if clean.get("type"):
+                actions.append(clean)
+        return {
+            "experiment_id": run.get("id"),
+            "game": base,
+            "actions": actions,
+        }
+    return None

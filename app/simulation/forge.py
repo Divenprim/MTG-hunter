@@ -240,7 +240,7 @@ class ForgeEngine(SimulationEngine):
                 "rules_text", "stack", "triggers", "goldfish",
                 "seeded_runs", "win_rate", "win_turn", "win_curve",
                 "live_progress", "cancellation", "warm_worker",
-                "per_game_outcomes", "replay_coordinates",
+                "per_game_outcomes", "replay_coordinates", "event_traces",
             ],
             "mulligans": ["forge-default"],
             "formats": [
@@ -250,7 +250,7 @@ class ForgeEngine(SimulationEngine):
             "recommended_games": 10,
             "max_games": 20000,
             "limits": ([
-                "Forge сообщает итог и ход каждой партии, но пока не трассу действий",
+                "Журнал содержит публичные события, но не рассуждения AI и не каждый пас приоритета",
                 "hand_size, turns и mulligan пока определяются самим Forge",
             ] if available else [reason]),
         }

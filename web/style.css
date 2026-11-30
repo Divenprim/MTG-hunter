@@ -1121,6 +1121,13 @@ label.filebtn input { position: absolute; left: -9999px; }
 .gf-games tr.loss b { color: var(--bad); }
 .gf-games tr.draw b { color: var(--warn); }
 .gf-games code { color: var(--text-dim); }
+.gf-actions > summary { cursor: pointer; color: var(--accent); }
+.gf-actions[open] { min-width: 320px; }
+.gf-actions ol {
+  margin: 7px 0 2px; padding-left: 22px; max-height: 280px; overflow-y: auto;
+  white-space: normal; color: var(--text-dim);
+}
+.gf-actions li { margin: 3px 0; line-height: 1.35; }
 @media (max-width: 700px) {
   .gf-mode-card { display: block; }
   .gf-mode-card span { display: block; margin-top: 5px; }

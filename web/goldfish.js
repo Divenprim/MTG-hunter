@@ -413,15 +413,38 @@ function gfRenderGameRecords(result) {
   }
   const shown = records.slice(0, 20);
   const labels = {win: "Победа", loss: "Поражение", draw: "Ничья", unknown: "Неизвестно"};
+  const actionText = (action) => {
+    const player = action.player ? action.player + ": " : "";
+    if (action.type === "turn_began") return "Ход " + action.turn + " — " + (action.player || "—");
+    if (action.type === "land_played") return player + "земля " + (action.card || "—");
+    if (action.type === "spell_cast") return player + "разыграна " + (action.card || "—") +
+      (action.targets ? " → " + action.targets : "");
+    if (action.type === "spell_resolved") return "Разрешилась " + (action.card || "—");
+    if (action.type === "spell_fizzled") return "Не разрешилась " + (action.card || "—");
+    if (action.type === "player_damaged") return (action.player || "Игрок") +
+      " получает " + action.amount + " урона от " + (action.source || "—");
+    if (action.type === "life_changed") return (action.player || "Игрок") +
+      ": жизни " + action.from + " → " + action.to;
+    if (action.type === "game_finished") return "Игра завершена · победитель " + (action.winner || "—");
+    return "";
+  };
   const rows = shown.map((game, position) => {
     const outcome = String(game.outcome || "unknown").toLowerCase();
     const replay = game.replay || {};
+    const actions = (Array.isArray(game.actions) ? game.actions : [])
+      .map(actionText).filter(Boolean);
+    const actionPreview = actions.length
+      ? '<details class="gf-actions"><summary>' + actions.length +
+        '</summary><ol>' + actions.slice(0, 80).map((line) => '<li>' + esc(line) + '</li>').join("") +
+        '</ol>' + (actions.length > 80 ? '<p class="meta">Показаны первые 80 ключевых событий.</p>' : "") +
+        '</details>'
+      : '<span class="meta">—</span>';
     return '<tr class="' + esc(outcome) + '"><td>' + esc(game.index || position + 1) +
       '</td><td><b>' + esc(labels[outcome] || labels.unknown) + '</b></td><td>' +
       esc(game.turn == null ? "—" : game.turn) + '</td><td>' +
       esc(game.end_reason || "—") + '</td><td><code>' +
       esc(replay.seed == null ? result.seed == null ? "—" : result.seed : replay.seed) +
-      '</code></td></tr>';
+      '</code></td><td>' + actionPreview + '</td></tr>';
   }).join("");
   const omitted = records.length > shown.length
     ? '<p class="meta">Показаны первые ' + shown.length + ' из ' + records.length +
@@ -429,10 +452,11 @@ function gfRenderGameRecords(result) {
   const traced = records.filter((game) => game.trace_available).length;
   return '<details class="gf-games" open><summary>Отдельные партии — ' + records.length +
     '</summary><div class="gf-table-wrap"><table><thead><tr><th>№</th><th>Итог</th>' +
-    '<th>Ход</th><th>Причина завершения</th><th>Seed</th></tr></thead><tbody>' +
+    '<th>Ход</th><th>Причина завершения</th><th>Seed</th><th>Ключевые события</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>' + omitted +
     '<p class="meta"><b>Уровень данных:</b> итоги партий. Полная последовательность действий ' +
-    (traced === records.length ? "доступна." : "пока не записывается Forge.") + '</p></details>';
+    (traced === records.length ? "доступна; внутренние рассуждения AI и пасы приоритета не записываются."
+      : "пока не записывается Forge.") + '</p></details>';
 }
 
 function gfRenderSimulation(simulation) {
