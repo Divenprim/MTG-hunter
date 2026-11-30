@@ -119,6 +119,7 @@ class SimulationHistory:
                 "duration_ms": simulation.get("duration_ms"),
                 "seed": simulation.get("seed"),
                 "median_win_turn": simulation.get("median_win_turn"),
+                "win_rate_ci95": simulation.get("win_rate_ci95"),
             }
         return item
 

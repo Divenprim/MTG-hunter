@@ -33,7 +33,7 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn("не установлен", JS)
 
     def test_rules_result_is_rendered_with_real_forge_fields(self):
-        for field in ("win_rate", "games_completed", "duration_ms", "engine_version", "result.seed"):
+        for field in ("win_rate", "win_rate_ci95", "games_completed", "duration_ms", "engine_version", "result.seed"):
             self.assertIn(field, JS)
         self.assertIn("recommended_games", JS)
         self.assertIn("update.update_available", JS)

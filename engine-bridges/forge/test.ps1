@@ -48,5 +48,6 @@ if ($Response.result.win_rate -ne 33.33) { throw "wrong win rate" }
 if ($Response.result.game_type -ne "Constructed") { throw "Pauper must map to Forge Constructed" }
 if ($Response.result.median_win_turn -ne 4) { throw "wrong median winning turn" }
 if ($Response.result.wins_by_turn.'4' -ne 33.33) { throw "wrong cumulative turn win rate" }
+if ($Response.result.win_rate_ci95.lower -ge $Response.result.win_rate_ci95.upper) { throw "invalid confidence interval" }
 if ($Response.coverage.supported_pct -ne 100) { throw "wrong coverage" }
 Write-Host "Forge Bridge protocol test passed"

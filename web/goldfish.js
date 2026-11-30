@@ -352,12 +352,19 @@ function gfRenderSimulation(simulation) {
   const duration = result.duration_ms == null ? "—" :
     (result.duration_ms < 1000 ? result.duration_ms + " мс" : (result.duration_ms / 1000).toFixed(1) + " с");
   const summary = result.win_rate == null ? "—" : result.win_rate + "%";
+  const interval = result.win_rate_ci95 || {};
+  const confidence = completed == null ? "" :
+    (completed < 30 ? "техническая проверка, данных мало" :
+      completed < 200 ? "предварительная оценка" : "статистическая серия");
   $("#gf-stats").innerHTML =
     '<div class="statgrid"><div class="statbox"><h4>Движок</h4><div class="statbig">' +
       esc(simulation.engine_title || simulation.engine) +
       '</div><div class="meta">' + esc(simulation.engine_version || "—") + "</div></div>" +
     '<div class="statbox"><h4>Победы</h4><div class="statbig">' + esc(summary) +
-      '</div><div class="meta">' + esc(result.wins == null ? "—" : result.wins) + " побед · " +
+      '</div><div class="meta">95% ДИ ' +
+      esc(interval.lower == null ? "—" : interval.lower + "–" + interval.upper + "%") +
+      " · " + esc(confidence) + "</div><div class=\"meta\">" +
+      esc(result.wins == null ? "—" : result.wins) + " побед · " +
       esc(result.losses == null ? "—" : result.losses) + " поражений · " +
       esc(result.draws == null ? "—" : result.draws) + " ничьих · медианный ход " +
       esc(result.median_win_turn == null ? "—" : result.median_win_turn) + "</div></div>" +

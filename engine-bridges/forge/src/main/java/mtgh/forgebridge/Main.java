@@ -135,6 +135,7 @@ public final class Main {
             result.put("losses", losses);
             result.put("draws", draws);
             result.put("win_rate", percentage(wins, completedGames));
+            result.put("win_rate_ci95", wilson(wins, completedGames));
             result.put("seed", seed);
             result.put("duration_ms", Duration.ofNanos(System.nanoTime() - started).toMillis());
             result.put("game_type", format);
@@ -241,6 +242,20 @@ public final class Main {
 
     private static double percentage(int value, int total) {
         return total == 0 ? 0.0 : Math.round(value * 10000.0 / total) / 100.0;
+    }
+
+    private static Map<String, Object> wilson(int successes, int total) {
+        if (total <= 0) return Map.of("lower", 0.0, "upper", 100.0);
+        double z = 1.959963984540054;
+        double n = total;
+        double p = successes / n;
+        double denominator = 1.0 + z * z / n;
+        double centre = (p + z * z / (2.0 * n)) / denominator;
+        double margin = z * Math.sqrt((p * (1.0 - p) + z * z / (4.0 * n)) / n) / denominator;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("lower", Math.round(Math.max(0.0, centre - margin) * 10000.0) / 100.0);
+        result.put("upper", Math.round(Math.min(1.0, centre + margin) * 10000.0) / 100.0);
+        return result;
     }
 
     private static Map<String, Object> base() {
