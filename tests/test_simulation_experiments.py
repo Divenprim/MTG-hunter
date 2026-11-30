@@ -112,6 +112,17 @@ class TestExperimentAPI(unittest.TestCase):
             got = main.experiment_run_game("run-7", 1)
         self.assertEqual(got["actions"][0]["type"], "land_played")
 
+    def test_diagnostics_endpoint_can_rebuild_old_stored_runs(self):
+        history = type("History", (), {"get": lambda self, run_id: completed_run()})()
+        jobs = type("Jobs", (), {
+            "get": lambda self, run_id: (_ for _ in ()).throw(KeyError(run_id)),
+        })()
+        with patch("app.main.simulation_jobs", return_value=jobs), \
+                patch("app.main.simulation_history", return_value=history):
+            got = main.experiment_run_diagnostics("run-7")
+        self.assertEqual(got["diagnostics"]["games_analyzed"], 3)
+        self.assertEqual(got["diagnostics"]["findings"][0]["code"], "small_sample")
+
     def test_missing_experiment_is_404(self):
         history = type("History", (), {"get": lambda self, run_id: None})()
         jobs = type("Jobs", (), {

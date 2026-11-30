@@ -419,8 +419,11 @@ function gfRenderGameRecords(result) {
     if (action.type === "land_played") return player + "земля " + (action.card || "—");
     if (action.type === "spell_cast") return player + "разыграна " + (action.card || "—") +
       (action.targets ? " → " + action.targets : "");
+    if (action.type === "ability_activated") return player + "способность " + (action.card || "—") +
+      (action.targets ? " → " + action.targets : "");
     if (action.type === "spell_resolved") return "Разрешилась " + (action.card || "—");
     if (action.type === "spell_fizzled") return "Не разрешилась " + (action.card || "—");
+    if (action.type === "ability_fizzled") return "Не сработала способность " + (action.card || "—");
     if (action.type === "player_damaged") return (action.player || "Игрок") +
       " получает " + action.amount + " урона от " + (action.source || "—");
     if (action.type === "life_changed") return (action.player || "Игрок") +
@@ -457,6 +460,39 @@ function gfRenderGameRecords(result) {
     '<p class="meta"><b>Уровень данных:</b> итоги партий. Полная последовательность действий ' +
     (traced === records.length ? "доступна; внутренние рассуждения AI и пасы приоритета не записываются."
       : "пока не записывается Forge.") + '</p></details>';
+}
+
+function gfRenderDiagnostics(diagnostics) {
+  if (!diagnostics || !diagnostics.games_analyzed) return "";
+  const metrics = diagnostics.metrics || {};
+  const lands = metrics.no_land_by_turn_2 || {};
+  const spells = metrics.no_spell_by_turn_4 || {};
+  const findings = (diagnostics.findings || []).map((item) =>
+    '<li class="' + esc(item.severity || "info") + '"><b>' + esc(item.title) +
+    '</b><span>' + esc(item.evidence || "") + '</span></li>'
+  ).join("");
+  const casts = (diagnostics.top_casts || []).slice(0, 8).map((item) =>
+    '<li><b>' + esc(item.card) + '</b><span>' + esc(item.casts) +
+    ' раз · в ' + esc(item.games) + ' партиях</span></li>'
+  ).join("");
+  const finishers = (diagnostics.winning_finishers || []).map((item) =>
+    '<li><b>' + esc(item.card) + '</b><span>' + esc(item.wins) + ' побед</span></li>'
+  ).join("");
+  return '<section class="gf-diagnostics"><div class="gf-diag-head"><div><span>Диагностика по событиям</span>' +
+    '<h4>' + diagnostics.games_analyzed + ' разобранных партий</h4></div><em>' +
+    (diagnostics.sample_sufficient ? "первичная выборка" : "данных пока мало") + '</em></div>' +
+    '<div class="gf-diag-metrics"><div><b>' + esc(lands.pct == null ? "—" : lands.pct + "%") +
+    '</b><span>без земли к ходу 2<br>' + esc(lands.games || 0) + ' из ' + esc(lands.total || 0) +
+    '</span></div><div><b>' + esc(spells.pct == null ? "—" : spells.pct + "%") +
+    '</b><span>без заклинания к ходу 4<br>' + esc(spells.games || 0) + ' из ' +
+    esc(spells.total || 0) + '</span></div><div><b>' +
+    esc(metrics.median_first_spell_turn == null ? "—" : metrics.median_first_spell_turn) +
+    '</b><span>медианный первый<br>розыгрыш</span></div></div>' +
+    (findings ? '<ul class="gf-diag-findings">' + findings + '</ul>' : "") +
+    '<div class="gf-diag-lists">' +
+    (casts ? '<div><h5>Чаще всего разыгрывались</h5><ul>' + casts + '</ul></div>' : "") +
+    (finishers ? '<div><h5>Последнее заклинание перед победой</h5><ul>' + finishers + '</ul></div>' : "") +
+    '</div><p class="meta">Вывод построен по фактическим событиям. Он не знает внутренних причин выбора AI.</p></section>';
 }
 
 function gfRenderSimulation(simulation) {
@@ -524,6 +560,7 @@ function gfRenderSimulation(simulation) {
       esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
       esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
     gfRenderWinCurve(turns) +
+    gfRenderDiagnostics(result.diagnostics) +
     gfRenderGameRecords(result) +
     '<div class="gf-next"><h4>Как читать результат</h4><ol>' +
       '<li><b>Победы</b> показывают, завершает ли колода свой план без нормального сопротивления.</li>' +

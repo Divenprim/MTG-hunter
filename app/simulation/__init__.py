@@ -5,11 +5,13 @@ from .models import SimulationRequest
 from .jobs import SimulationJobManager, default_jobs
 from .history import SimulationHistory, default_history
 from .experiments import (
-    game_detail, game_records, games_page, summary as experiment_summary,
+    diagnostics as experiment_diagnostics, game_detail, game_records,
+    games_page, summary as experiment_summary,
 )
 
 __all__ = [
     "EngineManager", "SimulationJobManager", "SimulationRequest",
     "SimulationHistory", "default_history", "default_jobs", "default_manager",
-    "game_detail", "game_records", "games_page", "experiment_summary",
+    "experiment_diagnostics", "game_detail", "game_records", "games_page",
+    "experiment_summary",
 ]

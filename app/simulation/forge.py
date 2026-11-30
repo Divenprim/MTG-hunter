@@ -22,6 +22,7 @@ from typing import Any, Callable
 from .. import forge_update, storage
 
 from .engine import SimulationEngine
+from .diagnostics import diagnose_game_records
 from .forge_deck import export_dck
 from .models import SimulationRequest
 
@@ -450,6 +451,7 @@ class ForgeEngine(SimulationEngine):
         result = response.get("result")
         if not isinstance(result, dict):
             return {"error": "Forge Bridge не вернул результат симуляции"}
+        result["diagnostics"] = diagnose_game_records(result.get("game_records"))
         return {
             "engine": self.engine_id,
             "engine_title": self.title,

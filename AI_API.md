@@ -54,6 +54,7 @@ $env:MTGH_API_TOKEN = "длинный-случайный-секрет"
 - `GET /api/experiments/{id}/games` — отдельные партии с пагинацией;
 - `GET /api/experiments/{id}/games?outcome=loss` — только поражения.
 - `GET /api/experiments/{id}/games/{index}` — события выбранной партии.
+- `GET /api/experiments/{id}/diagnostics` — наблюдаемые повторяющиеся проблемы.
 
 Пример запуска реальных партий по правилам Magic:
 

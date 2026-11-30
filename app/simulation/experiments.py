@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .diagnostics import diagnose_game_records
+
 
 def simulation_result(run: dict[str, Any]) -> dict[str, Any]:
     """Return the engine's aggregate simulation object from any run shape."""
@@ -154,3 +156,12 @@ def game_detail(run: dict[str, Any], index: int) -> dict[str, Any] | None:
             "actions": actions,
         }
     return None
+
+
+def diagnostics(run: dict[str, Any]) -> dict[str, Any]:
+    """Return stored diagnostics or deterministically rebuild them from events."""
+    simulation = simulation_result(run)
+    found = simulation.get("diagnostics")
+    if isinstance(found, dict):
+        return found
+    return diagnose_game_records(simulation.get("game_records"))

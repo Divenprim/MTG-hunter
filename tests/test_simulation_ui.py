@@ -42,6 +42,8 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn("Полная последовательность действий", JS)
         self.assertIn("Ключевые события", JS)
         self.assertIn("spell_cast", JS)
+        self.assertIn("Диагностика по событиям", JS)
+        self.assertIn("no_land_by_turn_2", JS)
 
     def test_results_explain_limits_and_next_actions(self):
         self.assertIn('id="gf-mode-guide"', HTML)

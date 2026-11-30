@@ -317,7 +317,8 @@ public final class PersistentWorker {
                 row.put("player", playerName(value.player()));
                 row.put("card", cardName(value.land()));
             } else if (event instanceof GameEventSpellAbilityCast value) {
-                row.put("type", "spell_cast");
+                boolean isSpell = value.sa() != null && value.sa().isSpell();
+                row.put("type", isSpell ? "spell_cast" : "ability_activated");
                 CardView card = value.sa() == null ? null : value.sa().getHostCard();
                 row.put("player", card == null ? null : playerName(card.getController()));
                 row.put("card", cardName(card));
@@ -325,7 +326,10 @@ public final class PersistentWorker {
                 row.put("targets", blankToNull(value.targetDescription()));
                 row.put("stack_index", value.stackIndex());
             } else if (event instanceof GameEventSpellResolved value) {
-                row.put("type", value.hasFizzled() ? "spell_fizzled" : "spell_resolved");
+                boolean isSpell = value.spell() != null && value.spell().isSpell();
+                row.put("type", value.hasFizzled()
+                        ? (isSpell ? "spell_fizzled" : "ability_fizzled")
+                        : (isSpell ? "spell_resolved" : "ability_resolved"));
                 CardView card = value.spell() == null ? null : value.spell().getHostCard();
                 row.put("player", card == null ? null : playerName(card.getController()));
                 row.put("card", cardName(card));
