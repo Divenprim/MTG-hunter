@@ -29,6 +29,10 @@ const PT_ZONES = {
 let ptState = null;
 let ptHistory = [];
 let ptUid = 0;
+let ptPileOpen = null;
+let ptOpening = 0;
+let ptDragged = null;
+let ptReturnFocus = null;
 
 function ptBox() { return $("#pt-body"); }
 
@@ -39,7 +43,7 @@ function ptSnapshot() {
   if (!ptState) return;
   ptHistory.push(JSON.stringify({
     zones: ptState.zones, turn: ptState.turn, life: ptState.life,
-    played: ptState.played,
+    played: ptState.played, hand_size: ptState.hand_size,
   }));
   if (ptHistory.length > 60) ptHistory.shift();
 }
@@ -52,6 +56,7 @@ function ptUndo() {
   ptState.turn = back.turn;
   ptState.life = back.life;
   ptState.played = back.played;
+  ptState.hand_size = back.hand_size;
   ptRender();
 }
 
@@ -69,17 +74,26 @@ function ptCard(entry) {
   };
 }
 
-async function ptOpen(deckId) {
+async function ptOpen(deckId, restart = false) {
   const id = deckId || (typeof bdDeck !== "undefined" && bdDeck ? bdDeck.id : null);
   if (!id) return toast("Сначала откройте колоду", true);
+  if ($("#pt-overlay").hidden) ptReturnFocus = document.activeElement;
   $("#pt-overlay").hidden = false;
+  $("#pt-close").focus();
+  const opening = ++ptOpening;
+  if (!restart && ptState && ptState.deckId === id) {
+    ptRender();
+    return;
+  }
   ptBox().innerHTML = '<p class="meta">тасую…</p>';
   try {
     const deck = (await api("/api/decks/" + id)).deck;
     const dealt = await post("/api/decks/" + id + "/deal", { hand_size: 7 });
+    if (opening !== ptOpening) return;
     if (dealt.error) throw new Error(dealt.error);
     ptUid = 0;
     ptHistory = [];
+    ptPileOpen = null;
     ptState = {
       deckId: id,
       name: deck.name,
@@ -110,12 +124,16 @@ async function ptOpen(deckId) {
     };
     ptRender();
   } catch (e) {
+    if (opening !== ptOpening) return;
     ptBox().innerHTML = '<p class="bad">' + esc(e.message) + "</p>";
   }
 }
 
 function ptClose() {
+  ptOpening++;
+  ptClearDrag();
   $("#pt-overlay").hidden = true;
+  ptReturnFocus?.focus();
 }
 
 /* ------------------------------------------------------- действия с картой */
@@ -130,7 +148,8 @@ function ptFind(uid) {
 
 function ptMove(uid, to, opts) {
   const found = ptFind(uid);
-  if (!found) return;
+  if (!found || !Object.hasOwn(ptState.zones, to)) return;
+  if (found.zone === to && to !== "library") return;
   ptSnapshot();
   const card = ptState.zones[found.zone].splice(found.at, 1)[0];
   card.tapped = !!(opts || {}).tapped;
@@ -211,7 +230,7 @@ function ptMulligan() {
     const j = Math.floor(Math.random() * (i + 1));
     [lib[i], lib[j]] = [lib[j], lib[i]];
   }
-  ptState.hand_size = Math.max(0, (ptState.hand_size || 7) - 1);
+  ptState.hand_size = Math.max(0, ptState.hand_size - 1);
   for (let i = 0; i < 7 && lib.length; i++) ptState.zones.hand.push(lib.shift());
   ptRender();
   const put = 7 - ptState.hand_size;
@@ -221,17 +240,17 @@ function ptMulligan() {
 }
 
 async function ptRestart() {
-  await ptOpen(ptState.deckId);
+  await ptOpen(ptState.deckId, true);
 }
 
 /* ------------------------------------------------------------- рисование */
 
 function ptCardHtml(card, zone) {
-  const menuable = zone !== "library";
+  const menuable = zone !== "library" || ptPileOpen === "library";
   return (
     '<div class="ptcard' + (card.tapped ? " tapped" : "") +
       (card.is_land ? " land" : "") + '" data-uid="' + card.uid +
-      '" data-zone="' + zone + '" title="' + esc(card.name) + '"' +
+      '" data-zone="' + zone + '" draggable="true" title="' + esc(card.name) + '"' +
       (card.image_normal ? ' data-preview="' + esc(card.image_normal) + '"' : "") +
       ">" +
       (card.image_small
@@ -252,16 +271,23 @@ function ptPile(zone) {
   const cards = ptState.zones[zone];
   const top = cards[cards.length - 1];
   return (
-    '<div class="ptpile" data-pile="' + zone + '">' +
+    '<div class="ptpile" data-pile="' + zone + '"' +
+      (zone !== "library" ? ' data-pt-drop="' + zone + '"' : "") + '>' +
       '<div class="ptpilehead"><b>' + esc(PT_ZONES[zone]) + "</b>" +
         '<span class="meta">' + cards.length + "</span></div>" +
-      (top && top.image_small
+      (zone === "library" && cards.length
+        ? '<div class="ptpileempty ptdeckback" draggable="true" data-pt-top ' +
+          'title="Перетащите верхнюю карту">Верхняя карта</div>'
+        : top && top.image_small
         ? '<img class="ptpiletop" src="' + esc(top.image_small) + '" alt=""' +
           (top.image_normal ? ' data-preview="' + esc(top.image_normal) + '"' : "") +
           ">"
         : '<div class="ptpileempty">пусто</div>') +
       '<button type="button" class="ghost tiny" data-open-pile="' + zone +
         '">посмотреть</button>' +
+      (zone === "library" ? '<div class="ptdecktargets">' +
+        '<span data-pt-drop="library" data-pt-position="top">Наверх</span>' +
+        '<span data-pt-drop="library">Вниз</span></div>' : "") +
     "</div>"
   );
 }
@@ -295,7 +321,7 @@ function ptRender() {
       '<button type="button" class="ghost" data-act="restart">Заново</button>' +
     "</div>" +
 
-    '<div class="ptfield">' +
+    '<div class="ptfield" data-pt-drop="field">' +
       '<div class="ptrow"><span class="ptlabel">не земли</span>' +
         '<div class="ptcards">' +
           (rest.length
@@ -312,10 +338,11 @@ function ptRender() {
 
     '<div class="ptpiles">' +
       ptPile("library") + ptPile("grave") + ptPile("exile") +
-      (z.command.length ? ptPile("command") : "") +
+      (z.command.length || ["commander", "brawl", "duel"].includes(ptState.format)
+        ? ptPile("command") : "") +
     "</div>" +
 
-    '<div class="pthand"><span class="ptlabel">рука ' + z.hand.length +
+    '<div class="pthand" data-pt-drop="hand"><span class="ptlabel">рука ' + z.hand.length +
       "</span>" +
       '<div class="ptcards">' +
         (z.hand.length
@@ -323,9 +350,10 @@ function ptRender() {
           : '<span class="meta">рука пуста</span>') +
       "</div>" +
     "</div>" +
-    '<p class="meta">Нажатие по карте на поле — тапнуть и развернуть, по карте ' +
+    '<p class="meta">Перетаскивайте карты между зонами. Нажатие по карте на поле — тапнуть и развернуть, по карте ' +
       "в руке — разыграть. Правая кнопка или «…» — всё остальное. " +
-      "Соперника нет, правил программа не знает: это стол, а не судья.</p>";
+      "Соперника нет, правил программа не знает: это стол, а не судья.</p>" +
+    (ptPileOpen ? ptPileContents(ptPileOpen) : "");
 }
 
 /* ------------------------------------------------------------- управление */
@@ -354,7 +382,7 @@ function ptMenu(uid, x, y) {
   if (zone === "command") {
     items.push({ label: "Разыграть", on: () => ptMove(uid, "field") });
   }
-  if (zone === "grave" || zone === "exile") {
+  if (zone === "grave" || zone === "exile" || zone === "library") {
     items.push({ label: "В руку", on: () => ptMove(uid, "hand") });
     items.push({ label: "На поле", on: () => ptMove(uid, "field") });
   }
@@ -377,22 +405,69 @@ function ptMenu(uid, x, y) {
     esc(PT_ZONES[zone]) + "</span>", items);
 }
 
-function ptShowPile(zone) {
+function ptPileContents(zone) {
   const cards = ptState.zones[zone];
-  if (!cards.length) return toast("Тут пусто", true);
   // Библиотеку показываем по порядку: это не подглядывание, а проверка --
   // «что придёт, если возьму три карты».
-  ptBox().insertAdjacentHTML("beforeend",
-    '<div class="ptlook"><div class="ptbar"><b>' + esc(PT_ZONES[zone]) +
+  return '<div class="ptlook"><div class="ptbar"><b>' + esc(PT_ZONES[zone]) +
       "</b><span class=\"meta\">" + cards.length + " карт" +
       (zone === "library" ? " — сверху вниз" : "") + "</span>" +
       '<span style="flex:1"></span>' +
       '<button type="button" class="ghost tiny" data-closelook="1">Закрыть</button>' +
     "</div>" +
     '<div class="ptcards">' +
-      cards.map((c) => ptCardHtml(c, zone)).join("") +
-    "</div></div>");
+      (cards.length ? cards.map((c) => ptCardHtml(c, zone)).join("")
+        : '<span class="meta">Стопка пуста</span>') +
+    "</div></div>";
 }
+
+function ptShowPile(zone) {
+  ptPileOpen = zone;
+  const existing = ptBox().querySelector(".ptlook");
+  if (existing) existing.outerHTML = ptPileContents(zone);
+  else ptBox().insertAdjacentHTML("beforeend", ptPileContents(zone));
+  ptBox().querySelector(".ptlook").scrollIntoView({block: "nearest"});
+}
+
+function ptClearDrag() {
+  ptDragged = null;
+  const highlighted = ptBox().querySelector(".pt-drop-active");
+  if (highlighted) highlighted.classList.remove("pt-drop-active");
+}
+
+$("#pt-overlay").addEventListener("dragstart", (ev) => {
+  if (!ptState || !ev.dataTransfer) return;
+  const card = ev.target.closest(".ptcard");
+  const top = ev.target.closest("[data-pt-top]");
+  const uid = card ? card.dataset.uid : top && ptState.zones.library[0]?.uid;
+  if (!uid) return;
+  ptDragged = uid;
+  ev.dataTransfer.setData("text/plain", "MTG Hunter playtest");
+  ev.dataTransfer.effectAllowed = "move";
+});
+
+$("#pt-overlay").addEventListener("dragover", (ev) => {
+  if (!ptDragged) return;
+  const zone = ev.target.closest("[data-pt-drop]");
+  const previous = ptBox().querySelector(".pt-drop-active");
+  if (previous !== zone) previous?.classList.remove("pt-drop-active");
+  if (!zone) return;
+  ev.preventDefault();
+  zone.classList.add("pt-drop-active");
+  ev.dataTransfer.dropEffect = "move";
+});
+
+$("#pt-overlay").addEventListener("drop", (ev) => {
+  if (!ptDragged) return;
+  const zone = ev.target.closest("[data-pt-drop]");
+  const uid = ptDragged;
+  ptClearDrag();
+  if (!zone) return;
+  ev.preventDefault();
+  ptMove(uid, zone.dataset.ptDrop, {top: zone.dataset.ptPosition === "top"});
+});
+
+$("#pt-overlay").addEventListener("dragend", ptClearDrag);
 
 $("#pt-overlay").addEventListener("click", (ev) => {
   if (ev.target === $("#pt-overlay")) { ptClose(); return; }
@@ -400,6 +475,7 @@ $("#pt-overlay").addEventListener("click", (ev) => {
   const t = ev.target;
 
   if (t.dataset.closelook) {
+    ptPileOpen = null;
     const look = t.closest(".ptlook");
     if (look) look.remove();
     return;

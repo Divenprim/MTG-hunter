@@ -541,6 +541,7 @@
   <div class="meta" id="hunt-source">Впишите нужные карты здесь — или возьмите
   недостающее из колоды: «Билдер» → колода → «В охоту».</div>
   <textarea id="hunt-wants" rows="5" placeholder="4 Lightning Bolt&#10;1 Ragavan, Nimble Pilferer"></textarea>
+  <p class="meta">Строки с пометкой «[к покупке]» содержат остаток после вычета коллекции.</p>
 
   <fieldset class="filters">
     <legend>Фильтры охоты</legend>
@@ -1030,9 +1031,9 @@
 <!-- Одна партия руками: рука, поле, тапы, розыгрыши. Соперника нет и правил
      программа не знает -- это стол, а не судья. -->
 <div class="overlay" id="pt-overlay" hidden>
-  <div class="modal wide" id="pt-modal" role="dialog" aria-modal="true">
+  <div class="modal wide" id="pt-modal" role="dialog" aria-modal="true" aria-labelledby="pt-title">
     <button class="modal-close" id="pt-close" title="Esc">×</button>
-    <h2>Плейтест</h2>
+    <h2 id="pt-title">Плейтест</h2>
     <div id="pt-body"></div>
   </div>
 </div>

@@ -84,7 +84,9 @@ with sync_playwright() as pw:
     page = browser.new_context(viewport={"width": 1500, "height": 1150}).new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("console", lambda m: errors.append(m.text)
+            if m.type == "error" and not m.location["url"].endswith("/favicon.ico")
+            else None)
     page.goto(BASE, wait_until="networkidle")
     deck_id = page.evaluate(SETUP, DECK)
 
@@ -183,6 +185,12 @@ with sync_playwright() as pw:
     check("библиотеку можно посмотреть по порядку",
           page.locator(".ptlook .ptcard").count()
           == page.evaluate("() => ptState.zones.library.length"))
+    page.evaluate("""() => document.querySelector('[data-open-pile="library"]').click()""")
+    check("один просмотр библиотеки", page.locator(".ptlook").count() == 1)
+    page.evaluate("""() => document.querySelector('[data-act="draw"]').click()""")
+    check("просмотр остаётся открыт и обновляется",
+          page.locator(".ptlook .ptcard").count()
+          == page.evaluate("() => ptState.zones.library.length"))
     page.evaluate("""() => document.querySelector('[data-closelook]').click()""")
     page.wait_for_timeout(300)
     check("просмотр закрывается", page.locator(".ptlook").count() == 0)
@@ -201,6 +209,30 @@ with sync_playwright() as pw:
     check("а убрать нужно одну — это лондонский мулиган",
           page.evaluate("() => ptState.hand_size") == 6)
     check("карт всё ещё 60", st["total"] == 60, str(st["total"]))
+    page.evaluate("""() => document.querySelector('[data-act="undo"]').click()""")
+    page.evaluate("""() => document.querySelector('[data-act="mulligan"]').click()""")
+    check("отмена восстановила счётчик муллигана",
+          page.evaluate("() => ptState.hand_size") == 6)
+
+    top = page.evaluate("() => ptState.zones.library[0].uid")
+    page.locator("[data-pt-top]").drag_to(page.locator(".pthand"))
+    check("перетаскивание верхней карты закрытой стопки",
+          page.evaluate("(uid) => ptState.zones.hand.at(-1).uid === uid", top))
+    dragged = page.locator('.ptcard[data-uid="%s"]' % top)
+    dragged.drag_to(page.locator(".ptfield"))
+    check("перетаскивание из руки на поле",
+          page.evaluate("(uid) => ptFind(uid).zone === 'field'", top))
+    dragged.drag_to(page.locator('[data-pile="grave"]'))
+    check("перетаскивание с поля в кладбище",
+          page.evaluate("(uid) => ptFind(uid).zone === 'grave'", top))
+    page.locator('[data-open-pile="grave"]').click()
+    dragged.drag_to(page.locator('[data-pt-position="top"]'))
+    check("перетаскивание из раскрытой стопки наверх библиотеки",
+          page.evaluate("(uid) => ptState.zones.library[0].uid === uid", top))
+    after_drag = page.evaluate(COUNTS)
+    page.evaluate("() => ptClose()")
+    page.evaluate("(deckId) => ptOpen(deckId)", deck_id)
+    check("повторное открытие сохраняет состояние", page.evaluate(COUNTS) == after_drag)
 
     print()
     print("=== уборка ===")

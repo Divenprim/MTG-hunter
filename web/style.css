@@ -2652,9 +2652,21 @@ label.filebtn span {
   justify-content: center; font-size: 11px; color: var(--text-dim);
   border: 1px dashed var(--line); border-radius: 4px;
 }
+.ptdeckback { background: var(--bg-sunk); cursor: grab; }
+.ptcard[draggable="true"] { cursor: grab; }
+.ptdecktargets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+.ptdecktargets span { padding: 5px 2px; border: 1px dashed var(--line); text-align: center; font-size: 11px; }
+.pt-drop-active { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ptcard:focus-within .ptmore { opacity: 1; }
 
 .pthand { display: flex; gap: 10px; align-items: flex-start;
   border-top: 1px solid var(--line); padding-top: 8px; }
+@media (max-width: 700px) {
+  .pthand { order: -1; display: block; }
+  .pthand .ptlabel { padding-top: 0; }
+  .pthand .ptcards { flex-wrap: nowrap; overflow-x: auto; }
+  .ptcard { width: 65px; }
+}
 
 /* Просмотр стопки поверх стола. */
 .ptlook {
