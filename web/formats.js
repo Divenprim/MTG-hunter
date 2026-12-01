@@ -416,7 +416,7 @@ function fmtRender() {
       html += "<p>В «" + esc(open.title) + "»: " + open.legal_copies + " из " +
         open.copies + " копий в пуле" +
         (open.blocked_copies
-          ? ", мешают " + open.blocked_copies + " " +
+          ? ", вне пула или с отдельным ограничением " + open.blocked_copies + " " +
             plural(open.blocked_copies, "копия", "копии", "копий")
           : "") + ".</p>";
     }

@@ -249,7 +249,7 @@ function buyText() {
 $("#buy-body").addEventListener("click", (ev) => {
   const hunt = ev.target.closest("[data-buy-hunt]");
   if (hunt) {
-    addToHunt(hunt.dataset.buyHunt, Number(hunt.dataset.buyQty) || 1);
+    addToHunt(hunt.dataset.buyHunt, Number(hunt.dataset.buyQty) || 1, true);
     toast("В охоту: " + hunt.dataset.buyHunt + " ×" + hunt.dataset.buyQty);
     return;
   }
@@ -314,7 +314,7 @@ $("#buy-prices").addEventListener("click", async () => {
 $("#buy-to-hunt").addEventListener("click", () => {
   const take = (buyData && buyData.cards ? buyData.cards : []).slice(0, 20);
   if (!take.length) return toast("Список пуст", true);
-  take.forEach((c) => addToHunt(c.name, c.lack));
+  huntTake(take, "Перенос из списка «Что купить первым».", true);
   toast("В охоту: " + take.length + " назв.");
 });
 

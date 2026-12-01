@@ -121,6 +121,7 @@ class WantIn(BaseModel):
     quantity: int = 1
     set_code: str | None = None
     section: str = "main"
+    net_of_collection: bool = False
 
 
 class HuntIn(BaseModel):
@@ -1062,7 +1063,16 @@ def deck_import(payload: DeckImportIn) -> dict[str, Any]:
             status_code=502, content={"detail": "import failed: %s" % exc}
         )
 
-    return {"deck": _enrich_deck(deck)}
+    enriched = _enrich_deck(deck)
+    review = formats.survey({"cards": enriched["entries"]})
+    enriched["playable_formats"] = review["playable"]
+    enriched["format_checks"] = [
+        {"format": item["format"], "title": item["title"],
+         "problems": [row["text"] for row in item["rules"]] +
+         [f'«{row["name"]}» — {row["text"]}' for row in item["blockers"]]}
+        for item in review["formats"]
+    ]
+    return {"deck": enriched}
 
 
 def _enrich_deck(deck: DeckList) -> dict[str, Any]:
@@ -1095,6 +1105,8 @@ def _enrich_deck(deck: DeckList) -> dict[str, Any]:
                 "mana_cost": card.get("mana_cost"),
                 "cmc": card.get("cmc"),
                 "colors": card.get("colors"),
+                "color_identity": card.get("color_identity"),
+                "oracle_text": card.get("oracle_text"),
                 "rarity": card.get("rarity"),
                 "keywords": card.get("keywords"),
                 "prices": card.get("prices"),
@@ -3382,12 +3394,8 @@ def hunt(payload: HuntIn) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="nothing to hunt for")
 
     collection = collection_store.load() if payload.use_collection else {}
-    entries = [
-        Want(name=w.name, quantity=w.quantity, set_code=w.set_code, section=w.section)
-        for w in payload.wants
-    ]
     wants = compute_wants(
-        entries,
+        payload.wants,
         collection if isinstance(collection, dict) else {},
         ordered=orders.ordered_counts() if payload.skip_ordered else None,
     )

@@ -253,6 +253,7 @@ function selectedDeckCards() {
         // name, and the shopping list should hold something resolvable.
         name: (e.card && e.card.name) || e.name,
         quantity: e.missing > 0 ? e.missing : e.quantity,
+        net_of_collection: e.missing > 0,
       };
     });
 }

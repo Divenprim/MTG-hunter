@@ -22,22 +22,19 @@
    «для этих колод нужно четыре Maze's End». Прибавлять его нельзя: нажали
    кнопку дважды -- и в охоте восемь, которых никто не просил. Поэтому
    групповой список именно ставит количество, а не прибавляет. */
-function setInHunt(name, qty) {
+const HUNT_NET_SUFFIX = " [к покупке]";
+
+function setInHunt(name, qty, net = false) {
   const box = $("#hunt-wants");
   const lines = box.value.split("\n").filter((l) => l.trim());
-  const norm = (s) => s.trim().toLowerCase();
-  let found = false;
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^\s*(\d{1,3})\s*[xX]?\s+(.+)$/);
-    if (m && norm(m[2]) === norm(name)) {
-      lines[i] = qty + " " + m[2].trim();
-      found = true;
-      break;
-    }
-  }
-  if (!found) lines.push(qty + " " + name);
+  const found = lines.some((line) => {
+    const row = parseWants(line)[0];
+    return row && row.name.toLowerCase() === name.trim().toLowerCase();
+  });
+  if (!found) lines.push(qty + " " + name + (net ? HUNT_NET_SUFFIX : ""));
   box.value = lines.join("\n") + "\n";
   store.set("hunt", box.value);
+  return !found;
 }
 
 /* Положить список в охоту, не стирая набранное руками.
@@ -49,30 +46,42 @@ function setInHunt(name, qty) {
    и недостаточно, чтобы пережить нажатие соседней кнопки.
 
    Два места делали правильно и объясняли почему; теперь так делают все. */
-function huntTake(rows, source) {
-  (rows || []).forEach((r) => {
+function huntTake(rows, source, net = false) {
+  const batch = new Map();
+  for (const r of rows || []) {
     const name = r.name || r;
     const qty = Math.max(1, parseInt(r.quantity || r.lack || 1, 10) || 1);
-    if (name) setInHunt(name, qty);
-  });
-  if (source) $("#hunt-source").textContent = source;
-  return (rows || []).length;
+    if (!name) continue;
+    const residual = net || !!r.net_of_collection;
+    const key = JSON.stringify([name.trim().toLowerCase(), residual]);
+    const row = batch.get(key) || {name, qty: 0, residual};
+    row.qty += qty;
+    batch.set(key, row);
+  }
+  let added = 0;
+  for (const row of batch.values()) {
+    if (setInHunt(row.name, row.qty, row.residual)) added++;
+  }
+  const preserved = batch.size - added;
+  if (source || preserved) $("#hunt-source").textContent = (source || "") +
+    (preserved ? " Совпавшие строки сохранены: " + preserved + "." : "");
+  return added;
 }
 
-function addToHunt(name, qty) {
+function addToHunt(name, qty, net = false) {
   const box = $("#hunt-wants");
   const lines = box.value.split("\n").filter((l) => l.trim());
   const norm = (s) => s.trim().toLowerCase();
   let found = false;
   for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^\s*(\d{1,3})\s*[xX]?\s+(.+)$/);
-    if (m && norm(m[2]) === norm(name)) {
-      lines[i] = (parseInt(m[1], 10) + qty) + " " + m[2].trim();
+    const row = parseWants(lines[i])[0];
+    if (row && norm(row.name) === norm(name) && !!row.net_of_collection === net) {
+      lines[i] = (row.quantity + qty) + " " + row.name + (net ? HUNT_NET_SUFFIX : "");
       found = true;
       break;
     }
   }
-  if (!found) lines.push(qty + " " + name);
+  if (!found) lines.push(qty + " " + name + (net ? HUNT_NET_SUFFIX : ""));
   box.value = lines.join("\n") + "\n";
   store.set("hunt", box.value);
   toast('"' + name + '" ×' + qty + " — в списке охоты");
@@ -83,11 +92,15 @@ function addToHunt(name, qty) {
 function parseWants(text) {
   const wants = [];
   (text || "").split("\n").forEach((raw) => {
-    const line = raw.trim();
+    let line = raw.trim();
     if (!line) return;
-    const m = line.match(/^(\d{1,3})\s*[xX]?\s+(.+)$/);
-    if (m) wants.push({ name: m[2].trim(), quantity: parseInt(m[1], 10) });
-    else wants.push({ name: line, quantity: 1 });
+    const net = line.endsWith(HUNT_NET_SUFFIX);
+    if (net) line = line.slice(0, -HUNT_NET_SUFFIX.length).trim();
+    const m = line.match(/^(\d+)\s*[xX]?\s+(.+)$/);
+    if (line) wants.push({
+      name: m ? m[2].trim() : line, quantity: m ? Number(m[1]) : 1,
+      ...(net ? {net_of_collection: true} : {}),
+    });
   });
   return wants;
 }

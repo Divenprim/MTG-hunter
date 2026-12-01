@@ -915,7 +915,7 @@ document.addEventListener("click", async (ev) => {
     const deck = (holdData.decks || []).find((d) => d.id === hunt.dataset.hunt);
     if (!deck || !deck.short) return;
     huntTake(deck.short.map((s) => ({ name: s.name, quantity: s.lack })),
-             "Добавлено недостающее из колоды «" + deck.name + "».");
+             "Перенос нехватки из колоды «" + deck.name + "».", true);
     showTab("hunt");
     toast("В охоту: " + deck.short.length + " назв.");
     return;

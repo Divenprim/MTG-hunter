@@ -1013,7 +1013,6 @@ function deckStats(deck) {
   let known = 0;
   let mvTotal = 0;
   let mvCount = 0;
-  const formats = {};
 
   playable.forEach((e) => {
     const c = e.card;
@@ -1030,10 +1029,6 @@ function deckStats(deck) {
     cols.split("").forEach((ch) => { colors[ch] = (colors[ch] || 0) + e.quantity; });
     const price = c.prices && parseFloat(c.prices.usd);
     if (price) usd += price * e.quantity;
-    Object.keys(c.legalities || {}).forEach((f) => {
-      if (formats[f] === undefined) formats[f] = true;
-      if (c.legalities[f] !== "legal") formats[f] = false;
-    });
   });
 
   const maxCurve = Math.max(1, ...Object.values(curve));
@@ -1056,7 +1051,12 @@ function deckStats(deck) {
     .map((ch) => ch + " " + colors[ch])
     .join(" · ");
 
-  const legalIn = Object.keys(formats).filter((f) => formats[f]);
+  const legalIn = deck.playable_formats || [];
+  const formatChecks = (deck.format_checks || []).filter((check) => check.problems.length);
+  const formatDetails = formatChecks.length
+    ? '<details><summary>Причины по форматам</summary>' + formatChecks.map((check) =>
+      '<p><b>' + esc(check.title) + '</b><br>' +
+      check.problems.map(esc).join("<br>") + '</p>').join("") + '</details>' : "";
 
   return '<div class="statgrid">' +
     '<div class="statbox"><h4>Карт</h4><div class="statbig">' + deck.total_cards + "</div>" +
@@ -1075,7 +1075,8 @@ function deckStats(deck) {
     '<div class="statbox"><h4>Легальна в</h4><div class="legal">' +
       (legalIn.length
         ? legalIn.map((f) => '<span class="chip ok">' + esc(f) + "</span>").join("")
-        : '<span class="meta">ни в одном из известных форматов</span>') +
+        : '<span class="meta">нет форматов без замечаний</span>') +
+      formatDetails +
       "</div></div>" +
   "</div>";
 }

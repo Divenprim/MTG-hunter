@@ -230,6 +230,7 @@ def compute_wants(
     collection = {normalize_name(k): v for k, v in (collection or {}).items()}
     ordered = {normalize_name(k): v for k, v in (ordered or {}).items()}
     needed: dict[str, Want] = {}
+    net: dict[str, int] = {}
     wanted_sections = set(sections)
 
     for e in entries:
@@ -241,6 +242,8 @@ def compute_wants(
             continue
         qty = int(getattr(e, "quantity", 1) or 1)
         key = normalize_name(name)
+        if getattr(e, "net_of_collection", False):
+            net[key] = net.get(key, 0) + qty
         if key in needed:
             needed[key].quantity += qty
         else:
@@ -250,8 +253,9 @@ def compute_wants(
 
     out: list[Want] = []
     for key, want in needed.items():
-        covered = collection.get(key, 0) + ordered.get(key, 0)
-        short = want.quantity - covered
+        residual = net.get(key, 0)
+        gross = want.quantity - residual
+        short = max(0, gross - collection.get(key, 0)) + residual - ordered.get(key, 0)
         if short > 0:
             want.quantity = short
             out.append(want)

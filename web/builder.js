@@ -344,9 +344,9 @@ function bdRenderStats() {
     .map((ch) => '<div style="width:' + ((s.colors[ch] / colorTotal) * 100).toFixed(1) +
       "%;background:" + COLOR_HEX[ch] + '"></div>').join("");
 
-  const types = Object.keys(s.types || {})
-    .sort((a, b) => s.types[b] - s.types[a])
-    .map((t) => t + " " + s.types[t]).join(" · ");
+  const colors = Object.entries(s.colors || {})
+    .map(([color, count]) => color + " " + count).join(" · ");
+  const priced = Number(bdDeck.priced_cards || 0) > 0;
 
   $("#bd-stats").innerHTML = '<div class="statgrid">' +
     '<div class="statbox"><h4>Кривая маны (без земель)</h4><div class="curve">' +
@@ -355,10 +355,12 @@ function bdRenderStats() {
       '</div><div class="meta">средняя МС ' + (s.avg_mv == null ? "—" : s.avg_mv) +
       "</div></div>" +
     '<div class="statbox"><h4>Цвета</h4><div class="colorbar">' + colorBar +
-      '</div><div class="colorlegend">' + esc(types) + "</div></div>" +
+      '</div><div class="colorlegend">' + esc(colors || "—") + "</div></div>" +
     '<div class="statbox"><h4>Цена на topdeck</h4><div class="statbig">' +
-      rubShort(bdDeck.total_rub) + '</div><div class="meta">докупить ' +
-      rubShort(bdDeck.missing_rub) + "</div></div>" +
+      (priced ? rubShort(bdDeck.total_rub) : "—") +
+      '</div><div class="meta">' + (priced ? "оценка по известным ценам" : "цен пока нет") +
+      (bdDeck.missing_rub ? " · докупить ≈ " + rubShort(bdDeck.missing_rub) : "") +
+      "</div></div>" +
     '<div class="statbox"><h4>Оценка Scryfall</h4><div class="statbig">' +
       dollars(bdDeck.total_usd) + '</div><div class="meta">мировая, для сверки</div></div>' +
   "</div>";
@@ -544,7 +546,7 @@ function bdCardMenu(card, x, y) {
                on: () => bdOpenCard(card) });
   items.push({ label: "В охоту", hint: "докупить",
                on: () => {
-                 addToHunt(real, Math.max(1, card.missing || card.quantity));
+                 addToHunt(real, Math.max(1, card.missing || card.quantity), card.missing > 0);
                  toast("В охоту: " + real);
                } });
   items.push({ label: "Скопировать имя",
@@ -1512,10 +1514,10 @@ $("#bd-actions").addEventListener("click", async (ev) => {
   if (act === "hunt") {
     const cards = bdMissingCards();
     if (!cards.length) return toast("Всё уже есть в коллекции", true);
-    huntTake(cards,
-             "Добавлено недостающее из колоды «" + bdDeck.name + "».");
+    const added = huntTake(cards,
+             "Перенос нехватки из колоды «" + bdDeck.name + "».", true);
     showTab("hunt");
-    toast("В охоту: " + cards.length + " назв.");
+    toast("Добавлено в Охоту: " + added + " назв.");
     return;
   }
 

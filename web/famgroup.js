@@ -381,7 +381,8 @@ $("#fam-group").addEventListener("click", async (ev) => {
     // Поэтому после добавления показываем саму охоту.
     // Именно ставим количество, а не прибавляем: это требование группы, а не
     // добавка к нему. Нажали дважды -- список тот же, а не удвоенный.
-    rows.forEach((r) => setInHunt(r.name, r.missing));
+    huntTake(rows.map((r) => ({name: r.name, quantity: r.missing})),
+      "Перенос нехватки из группы колод.", true);
     showTab("hunt");
     const box = $("#hunt-wants");
     if (box) {

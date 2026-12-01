@@ -238,6 +238,23 @@ class TestOrderedWants(unittest.TestCase):
         wants = compute_wants(self.deck(), {}, ordered={"sol ring": 4})
         self.assertEqual([w.name for w in wants], ["Cultivate"])
 
+    def test_imported_shortage_is_not_subtracted_from_collection_twice(self):
+        from app.main import WantIn
+
+        entries = [
+            WantIn(name="Sol Ring", quantity=3, net_of_collection=True),
+            WantIn(name="Cultivate", quantity=2),
+        ]
+        self.assertEqual(
+            {w.name: w.quantity for w in compute_wants(
+                entries, {"sol ring": 1, "cultivate": 1})},
+            {"Sol Ring": 3, "Cultivate": 1},
+        )
+        self.assertEqual(
+            compute_wants(entries, {"sol ring": 1}, ordered={"sol ring": 2})[0].quantity,
+            1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -250,12 +250,12 @@ with sync_playwright() as pw:
              if name not in ("Forest", "Island", "Mountain", "Swamp",
                              "Plains") and "//" not in name}
     missed = [name for name, miss in plain.items()
-              if not any(l.strip() == "%d %s" % (miss, name) for l in lines)]
+              if not any(l.strip() == "%d %s [к покупке]" % (miss, name) for l in lines)]
     check("количество совпадает с недостающим",
           bool(plain) and not missed,
           "не сошлось: %s; в охоте: %s" % (missed[:3], "; ".join(lines[:3])))
     check("базовые земли в охоту не ушли",
-          not any(l.strip().endswith("Forest") for l in lines),
+          not any(l.strip().removesuffix(" [к покупке]").endswith("Forest") for l in lines),
           "; ".join(lines[:4]))
     check("сайдбордная карта тоже в списке",
           any("Darkness" in l for l in lines))
