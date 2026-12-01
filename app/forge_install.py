@@ -57,9 +57,13 @@ class ForgeInstaller:
         if repair:
             command.append("-Force")
         tail: deque[str] = deque(maxlen=8)
+        # A Python launcher started from PowerShell 7 can inherit module paths
+        # which are incompatible with Windows PowerShell 5.1.
+        env = os.environ.copy()
+        env.pop("PSModulePath", None)
         try:
             with subprocess.Popen(
-                command, cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                command, cwd=self.root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW,
             ) as process:

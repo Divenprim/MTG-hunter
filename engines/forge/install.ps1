@@ -15,6 +15,20 @@ $JdkSha256 = "eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87"
 $ForgeUrl = "https://github.com/Card-Forge/forge/releases/download/forge-2.0.16/forge-installer-2.0.16.tar.bz2"
 $ForgeSha256 = "feb1338c2f4a8c62e9289b6270caa7fcc38f2441d5ec4d7cff237c2c1a3b15d0"
 
+function Get-ArchiveSha256([string]$Path) {
+    $Algorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $Stream = [System.IO.File]::OpenRead($Path)
+        try {
+            return [System.BitConverter]::ToString($Algorithm.ComputeHash($Stream)).Replace("-", "").ToLowerInvariant()
+        } finally {
+            $Stream.Dispose()
+        }
+    } finally {
+        $Algorithm.Dispose()
+    }
+}
+
 $Lock = [System.IO.File]::Open((Join-Path $PackRoot ".install.lock"), 'OpenOrCreate', 'ReadWrite', 'None')
 $Staging = Join-Path $PackRoot (".install-" + [guid]::NewGuid().ToString("N"))
 $Targets = @($RuntimeTarget, $ForgeTarget, $BridgeTarget)
@@ -36,13 +50,14 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri $ForgeUrl -OutFile $ForgeArchive -TimeoutSec 600
 
     Write-Output "MTGH_FORGE_STEP verify"
-    if ((Get-FileHash -Algorithm SHA256 $JdkArchive).Hash.ToLowerInvariant() -ne $JdkSha256) { throw "Java archive checksum mismatch" }
-    if ((Get-FileHash -Algorithm SHA256 $ForgeArchive).Hash.ToLowerInvariant() -ne $ForgeSha256) { throw "Forge archive checksum mismatch" }
+    if ((Get-ArchiveSha256 $JdkArchive) -ne $JdkSha256) { throw "Java archive checksum mismatch" }
+    if ((Get-ArchiveSha256 $ForgeArchive) -ne $ForgeSha256) { throw "Forge archive checksum mismatch" }
 
     $JdkExtract = Join-Path $Staging "jdk"
     $ForgeExtract = Join-Path $Staging "forge"
     Write-Output "MTGH_FORGE_STEP extract"
-    Expand-Archive -LiteralPath $JdkArchive -DestinationPath $JdkExtract
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($JdkArchive, $JdkExtract)
     New-Item -ItemType Directory -Path $ForgeExtract | Out-Null
     & (Join-Path $env:SystemRoot "System32\tar.exe") -xf $ForgeArchive -C $ForgeExtract
     if ($LASTEXITCODE -ne 0) { throw "Unable to extract Forge archive with Windows tar" }
