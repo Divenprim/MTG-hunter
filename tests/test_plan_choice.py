@@ -75,6 +75,22 @@ def brute_force(wants, cands, fee=FEE):
 
 
 class TestTheFirstSellerIsNotForever(unittest.TestCase):
+    def test_comparison_counts_one_shipment_per_seller(self):
+        from unittest.mock import patch
+        from app.main import ReplanIn, hunt_replan
+
+        wants = [Want("A", 1), Want("B", 1)]
+        offers = [cand("A", 20, 1, "both"), cand("B", 25, 1, "both"),
+                  cand("A", 10, 1, "one"), cand("B", 10, 1, "two")]
+        with patch("app.main._held_hunt", return_value={"wants": wants, "candidates": offers}):
+            result = hunt_replan(ReplanIn(hunt_id="test", seller_fee=300, compare=True))
+        one, two = result["comparison"]
+        self.assertEqual((one["sellers"], one["cards"], one["shipping"], one["total"]),
+                         (1, 45, 300, 345))
+        self.assertEqual((two["sellers"], two["cards"], two["shipping"], two["total"]),
+                         (2, 20, 600, 620))
+        self.assertEqual(one["missing"], 0)
+
     def test_cheap_first_card_does_not_decide_the_whole_order(self):
         """Расклад, на котором это поймали.
 

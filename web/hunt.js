@@ -842,6 +842,7 @@ function huntSellerFee() {
    Тикет -- тот же приём, что в поиске: ответ, пришедший не последним, просто
    выбрасывается. Плюс на время расчёта гасятся клики и по самому плану. */
 let replanTicket = 0;
+let huntCompare = false;
 
 async function replanHunt() {
   if (!huntId) return;
@@ -865,6 +866,7 @@ async function replanHunt() {
       quantities,
       pins,
       prefer_seller: preferSeller,
+      compare: huntCompare,
     });
     // Опоздавший ответ не трогает ни экран, ни запомненные решения.
     if (ticket !== replanTicket) return;
@@ -1163,6 +1165,7 @@ async function renderHuntResult(r, opts) {
 
   $("#hunt-meta").innerHTML =
     takeNote + (takeNote ? " · " : "") + money + noPrice +
+    '<div class="hunt-shipping">' + esc(huntShippingText(plan)) + '</div>' +
     movedNote + foldedNote + resettledNote + planDeltaNote() +
     '<div class="meta">нужно докупить: ' + (r.wants || []).length +
     " назв. · предложений: " + r.candidates.length +
@@ -1174,6 +1177,17 @@ async function renderHuntResult(r, opts) {
 
   $("#hunt-plan").innerHTML = huntPlanHtml(plan);
   $("#hunt-actions").hidden = !plan.lots.length;
+  const comparison = r.comparison || [];
+  $("#hunt-comparison").innerHTML = comparison.length ?
+    '<details open><summary>Сравнение найденных вариантов</summary><div class="gf-table-wrap">' +
+    '<table class="hunt-compare-table"><thead><tr><th>Продавцов</th><th>Карты</th>' +
+    '<th>Доставка</th><th>Итого</th><th>Не закрыто</th></tr></thead><tbody>' +
+    comparison.map((row) => '<tr><td>' + esc(row.sellers) + '</td><td>' + esc(rub(row.cards)) +
+      '</td><td>' + esc(rub(row.shipping)) + '</td><td>' + esc(rub(row.total)) +
+      (row.unpriced ? ' + без цены: ' + esc(row.unpriced) : '') +
+      '</td><td>' + esc(row.missing) + '</td></tr>').join("") +
+    '</tbody></table></div><p class="meta">Оценка по текущим предложениям и ручным ограничениям. ' +
+    'В таблице показаны варианты, найденные подбором.</p></details>' : "";
   $("#hunt-addbox").hidden = !huntId;
 
   if (r.rejected_count) {
@@ -1235,7 +1249,11 @@ $("#hunt-btn").addEventListener("click", async (ev) => {
   if (!wants.length) return toast("Список пуст", true);
 
   store.set("hunt", $("#hunt-wants").value);
-  store.set("huntFilters", readHuntFilters());
+  store.set("huntFilters", {
+    ...readHuntFilters(), exclude_basic_lands: $("#f-no-basics").checked,
+    use_collection: $("#f-collection").checked, skip_ordered: huntSkipOrdered(),
+    strategy: $("#f-strategy").value, shipping: huntSellerFee(),
+  });
 
   ev.target.disabled = true;
   const started = Date.now();
@@ -1251,6 +1269,9 @@ $("#hunt-btn").addEventListener("click", async (ev) => {
   $("#hunt-plan").innerHTML = "";
   $("#hunt-rejected").innerHTML = "";
   $("#hunt-actions").hidden = true;
+  huntCompare = false;
+  $("#hunt-compare").textContent = "Сравнить планы";
+  $("#hunt-comparison").innerHTML = "";
 
   try {
     const r = await post("/api/hunt", {
@@ -1260,6 +1281,7 @@ $("#hunt-btn").addEventListener("click", async (ev) => {
       seller_fee: huntSellerFee(),
       use_collection: $("#f-collection").checked,
       skip_ordered: huntSkipOrdered(),
+      exclude_basic_lands: $("#f-no-basics").checked,
     });
     clearInterval(tick);
 
@@ -1278,6 +1300,28 @@ $("#hunt-btn").addEventListener("click", async (ev) => {
     ev.target.disabled = false;
   }
 });
+
+$("#hunt-compare").addEventListener("click", async (ev) => {
+  huntCompare = !huntCompare;
+  ev.currentTarget.textContent = huntCompare ? "Скрыть сравнение" : "Сравнить планы";
+  if (!huntCompare) {
+    $("#hunt-comparison").innerHTML = "";
+    return;
+  }
+  await replanHunt();
+});
+
+["#f-strategy", "#f-sellerfee"].forEach((selector) => {
+  $(selector).addEventListener("change", () => { if (lastPlan && huntId) replanHunt(); });
+});
+
+function huntShippingText(plan) {
+  const fee = Number(plan.seller_fee || 0);
+  const shipping = plan.sellers * fee;
+  return "Карты " + rub(plan.total) + " + расчётная доставка " + rub(shipping) +
+    " (" + plan.sellers + " × " + rub(fee) + ") = " + rub(plan.total + shipping) +
+    (plan.unpriced_copies ? " + " + plan.unpriced_copies + " шт. без цены" : "");
+}
 
 $("#hunt-plan").addEventListener("click", async (ev) => {
   if (await handleOrderClick(ev.target)) return;
@@ -1456,7 +1500,7 @@ $("#hunt-copy-all").addEventListener("click", () => {
 
 $("#hunt-export").addEventListener("click", () => {
   if (!lastPlan) return;
-  const lines = ["План покупки — итого " + lastPlan.total + " руб. у " + lastPlan.sellers + " продавцов", ""];
+  const lines = ["План покупки", huntShippingText(lastPlan), ""];
   lastPlan.lots.forEach((lot) => {
     lines.push("--- " + lot.seller_name + " (" + (lot.seller_city || "город не указан") +
       ") — " + lot.total + " руб.");

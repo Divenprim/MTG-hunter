@@ -152,12 +152,19 @@ function bdShowEmpty() {
   $("#bd-empty").hidden = false;
 }
 
-async function bdOpen(deckId) {
+let bdOpenRequest = 0;
+async function bdOpen(deckId, track = true) {
+  const ticket = ++bdOpenRequest;
   try {
     const r = await api("/api/decks/" + deckId);
+    if (ticket !== bdOpenRequest) return;
     bdShow(r.deck);
+    if (track && $("#panel-builder").classList.contains("active")) {
+      appSetRoute("builder", "deck", r.deck.id);
+    }
+    return r.deck;
   } catch (e) {
-    toast(e.message, true);
+    if (ticket === bdOpenRequest) toast(e.message, true);
   }
 }
 

@@ -64,6 +64,9 @@ function modalStep(delta) {
   const next = ((modalStrip.at + delta) % total + total) % total;
   const strip = modalStrip;
   strip.open(next);
+  if (appRoute()?.subsection === "card" && modalCard?.name) {
+    history.replaceState(history.state, "", "#search/card/" + encodeURIComponent(modalCard.name));
+  }
 }
 
 /* Стрелки -- на самой картинке, крупные и всегда видные.
@@ -115,14 +118,14 @@ function modalDeckRow() {
   const chosen = modalDeckId();
   const qty = Number(store.get("modalDeckQty", 1)) || 1;
   return (
-    '<div class="qtyadd"><span>В колоду:</span>' +
-      '<select id="modal-deck">' +
+    '<div class="qtyadd" role="group" aria-label="В колоду"><span>В колоду:</span>' +
+      '<select id="modal-deck" aria-label="Колода для добавления">' +
         modalDecks.map((d) =>
           '<option value="' + esc(d.id) + '"' +
           (d.id === chosen ? " selected" : "") + ">" + esc(d.name) +
           (d.format ? " · " + esc(d.format) : "") + "</option>").join("") +
       "</select>" +
-      '<select id="modal-deck-qty">' +
+      '<select id="modal-deck-qty" aria-label="Копий в колоду">' +
         [1, 2, 3, 4].map((n) => '<option value="' + n + '"' +
           (n === qty ? " selected" : "") + ">×" + n + "</option>").join("") +
       "</select>" +
@@ -167,8 +170,8 @@ function modalFavRow() {
   }
   const chosen = modalFavId();
   return (
-    '<div class="qtyadd"><span>В избранное:</span>' +
-      '<select id="modal-fav">' +
+    '<div class="qtyadd" role="group" aria-label="В избранное"><span>В избранное:</span>' +
+      '<select id="modal-fav" aria-label="Папка избранного">' +
         folders.map((f) =>
           '<option value="' + esc(f.id) + '"' +
           (f.id === chosen ? " selected" : "") + ">" + esc(f.name) +
@@ -191,7 +194,7 @@ function modalFavRow() {
 function modalCollRow(card) {
   const have = (typeof ownedOf === "function") ? ownedOf(card) : 0;
   return (
-    '<div class="qtyadd"><span>В коллекцию:</span>' +
+    '<div class="qtyadd" role="group" aria-label="В коллекцию"><span>В коллекцию:</span>' +
       [1, 2, 3, 4].map((n) =>
         '<button class="add-coll" data-n="' + n + '">' + n + " шт.</button>").join("") +
       '<span class="meta" id="modal-have">' +
@@ -265,7 +268,7 @@ function renderModal() {
       "</div>" +
       "<div>" +
         modalStripRow() +
-        "<h2>" + esc(name) + "</h2>" +
+        '<h2 id="modal-card-title">' + esc(name) + "</h2>" +
         (c.flavor_name
           ? '<div class="runame">напечатана как «' + esc(c.flavor_name) + "»</div>"
           : "") +
@@ -276,7 +279,7 @@ function renderModal() {
         "</div>" +
         (rules ? '<div class="rules">' + esc(rules) + "</div>" : "") +
         '<div class="legal">' + legalityChips(c.legalities) + "</div>" +
-        '<div class="qtyadd">' +
+        '<div class="qtyadd" role="group" aria-label="В охоту">' +
           "<span>В охоту:</span>" +
           [1, 2, 3, 4].map((n) => '<button class="add-hunt" data-n="' + n + '">' + n + " шт.</button>").join("") +
           '<button id="modal-prices" class="ghost">Цены на topdeck</button>' +
@@ -710,7 +713,9 @@ function priceChart(points) {
   );
 }
 
+let modalReturnFocus = null;
 function openCard(card, strip) {
+  if ($("#overlay").hidden) modalReturnFocus = document.activeElement;
   modalCard = card;
   modalPrinting = null;
   modalFace = card.matched_face != null ? card.matched_face : 0;
@@ -719,6 +724,7 @@ function openCard(card, strip) {
   modalStripSet(strip);
   $("#overlay").hidden = false;
   renderModal();
+  $("#modal-close").focus();
   // Список колод обычно уже загружен билдером; если нет -- дорисуем строку
   // «в колоду», как только он приедет. Окно при этом открывается сразу.
   if (!modalDecks.length) {
@@ -771,6 +777,11 @@ function closeModal() {
   $("#modal-body").innerHTML = "";
   modalCard = null;
   modalStrip = null;
+  modalReturnFocus?.focus();
+  if (appRoute()?.subsection === "card") {
+    if (history.state?.mtgh) history.back();
+    else history.replaceState(null, "", "#search");
+  }
 }
 
 $("#modal-close").addEventListener("click", closeModal);

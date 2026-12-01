@@ -21,8 +21,10 @@ let gfEngines = [];
 let gfRunId = null;
 let gfPollTimer = null;
 let gfPreflightToken = 0;
+let gfReturnFocus = null;
 
 function openGoldfish(deck) {
+  if ($("#gf-overlay").hidden) gfReturnFocus = document.activeElement;
   if (gfPollTimer) clearTimeout(gfPollTimer);
   gfPollTimer = null;
   gfRunId = null;
@@ -39,6 +41,7 @@ function openGoldfish(deck) {
   $("#gf-run").disabled = false;
   $("#gf-cancel").hidden = true;
   $("#gf-overlay").hidden = false;
+  $("#gf-close").focus();
   gfLoadEngines();
   gfLoadHistory();
 }
@@ -50,12 +53,18 @@ function gfFollowDeck() {
   if (typeof bdDeck !== "undefined" && bdDeck) openGoldfish(bdDeck);
 }
 
-function gfClose() {
+function gfClose(track = true) {
   if (gfPollTimer) clearTimeout(gfPollTimer);
   gfPollTimer = null;
   gfRunId = null;
   $("#gf-overlay").hidden = true;
   gfDeck = null;
+  gfReturnFocus?.focus();
+  const route = appRoute();
+  if (track && route?.run) {
+    if (history.state?.mtgh) history.back();
+    else history.replaceState(null, "", "#builder/deck/" + encodeURIComponent(route.id));
+  }
 }
 
 $("#gf-close").addEventListener("click", gfClose);
@@ -163,7 +172,7 @@ function gfRenderModeGuide() {
 function gfConfigureGames() {
   const engine = gfEngines.find((item) => item.id === $("#gf-engine").value);
   const rules = engine && engine.rules_engine;
-  const choices = rules ? [1, 5, 10, 25, 50] : [200, 1000, 5000];
+  const choices = rules ? [1, 5, 10, 25, 50, 100, 200] : [200, 1000, 5000];
   const selected = rules ? (engine.recommended_games || 10) : 1000;
   $("#gf-games").innerHTML = choices.map((games) =>
     '<option value="' + games + '"' + (games === selected ? " selected" : "") + ">" +
@@ -176,6 +185,7 @@ function gfRenderPreflight(preflight) {
   const sections = deck.sections || {};
   const errors = preflight.errors || [];
   const warnings = preflight.warnings || [];
+  const legality = preflight.legality;
   const cls = errors.length ? " bad" : "";
   $("#gf-preflight").innerHTML = '<div class="gfnote' + cls + '"><b>' +
     (preflight.ready ? "Готово к Forge" : "Forge не запустится") + "</b> · " +
@@ -184,6 +194,9 @@ function gfRenderPreflight(preflight) {
     (sections.side ? " · сайдборд " + esc(sections.side) : "") +
     (errors.length ? "<ul><li>" + errors.map(esc).join("</li><li>") + "</li></ul>" : "") +
     (warnings.length ? "<ul><li>" + warnings.map(esc).join("</li><li>") + "</li></ul>" : "") +
+    (legality ? (legality.fits ? '<p>Формат: список прошёл проверку.</p>' :
+      '<details><summary>Нарушения формата · ' + legality.problems.length +
+      '</summary><ul><li>' + legality.problems.map(esc).join("</li><li>") + '</li></ul></details>') : "") +
     "</div>";
 }
 
@@ -248,17 +261,31 @@ $("#gf-history").addEventListener("click", async (event) => {
   if (!button || !gfDeck) return;
   button.disabled = true;
   try {
-    const response = await api("/api/simulation-history/" + encodeURIComponent(button.dataset.runId));
-    const run = response.run || {};
-    if (!run.result) throw new Error("У сохранённого прогона нет результата");
-    gfRenderSimulation(run.result);
-    $("#gf-stats").scrollIntoView({behavior: "smooth", block: "start"});
-  } catch (error) {
-    toast("Не удалось открыть прогон: " + error.message, true);
+    await gfOpenSavedRun(button.dataset.runId);
   } finally {
     button.disabled = false;
   }
 });
+
+async function gfOpenSavedRun(runId, track = true) {
+  const deckId = gfDeck?.id;
+  try {
+    const response = await api("/api/simulation-history/" + encodeURIComponent(runId));
+    const run = response.run || {};
+    if (!run.result) throw new Error("У сохранённого прогона нет результата");
+    if (run.engine === "forge" && run.result.simulation?.diagnostics?.schema !== "mtgh-diagnostics-v2") {
+      const read = await api("/api/experiments/" + encodeURIComponent(run.id) + "/diagnostics");
+      if (run.result.simulation) run.result.simulation.diagnostics = read.diagnostics;
+    }
+    if (!gfDeck || gfDeck.id !== deckId) return;
+    gfRenderSimulation(run.result);
+    if (track) appSetRoute("builder", "deck", deckId, run.id);
+    $("#gf-close").focus({preventScroll: true});
+    $("#gf-stats").scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (error) {
+    toast("Не удалось открыть прогон: " + error.message, true);
+  }
+}
 
 async function gfLoadEngines() {
   try {
@@ -405,17 +432,76 @@ function gfRenderWinCurve(turns) {
     '</div><p class="meta">Высота столбца — доля всех партий, выигранных не позднее указанного хода.</p></section>';
 }
 
+let gfJournalRecords = [];
+let gfJournalPage = 0;
+let gfJournalSeed = null;
+const GF_JOURNAL_PAGE_SIZE = 20;
+
 function gfRenderGameRecords(result) {
   const records = Array.isArray(result.game_records) ? result.game_records : [];
   if (!records.length) {
     return '<section class="gf-games"><h4>Отдельные партии</h4>' +
       '<p class="meta">Движок вернул только общую статистику. Записей отдельных партий нет.</p></section>';
   }
-  const shown = records.slice(0, 20);
+  gfJournalRecords = records;
+  gfJournalSeed = result.seed;
+  gfJournalPage = 0;
+  return '<details class="gf-games" open><summary>Отдельные партии — ' + records.length +
+    '</summary><div class="row tight wrap"><label>Контрольная карта <input type="search" data-gf-milestone ' +
+      'placeholder="Например, Lotus Field"></label>' +
+    '<label>Источник разворота <input type="search" data-gf-untap-source placeholder="Например, Hidden Strings"></label>' +
+    '<button type="button" class="ghost" data-gf-milestone-run>Показать этапы</button>' +
+    '</div><div data-gf-milestone-result></div>' +
+    '<div class="row tight wrap"><label>Исход <select data-gf-journal-outcome>' +
+    '<option value="">Все</option><option value="win">Победы</option><option value="loss">Поражения</option>' +
+    '<option value="draw">Ничьи</option></select></label>' +
+    '<button type="button" class="ghost" data-gf-page="-1">Назад</button>' +
+    '<button type="button" class="ghost" data-gf-page="1">Дальше</button></div>' +
+    '<div data-gf-journal-rows>' + gfJournalRows(records, result.seed) + '</div>' +
+    '<p class="meta">Ход в таблице — сквозной номер Forge. В журнале показаны записанные события.</p></details>';
+}
+
+function gfJournalRows(records, seed) {
+  const start = gfJournalPage * GF_JOURNAL_PAGE_SIZE;
+  const shown = records.slice(start, start + GF_JOURNAL_PAGE_SIZE);
   const labels = {win: "Победа", loss: "Поражение", draw: "Ничья", unknown: "Неизвестно"};
+  const rows = shown.map((game, position) => {
+    const outcome = String(game.outcome || "unknown").toLowerCase();
+    const replay = game.replay || {};
+    const actions = Array.isArray(game.actions) ? game.actions : [];
+    const actionPreview = actions.length
+      ? '<details class="gf-actions" data-gf-game="' + esc(game.index || start + position + 1) +
+        '"><summary>Журнал · ' + actions.length + '</summary>' +
+        '<label>События <select data-gf-action-filter><option value="">Все</option>' +
+        '<option value="candidate">Моя колода</option><option value="spell">Заклинания</option>' +
+        '<option value="land">Земли и поворот</option><option value="zone">Перемещения</option>' +
+        '<option value="finish">Конец игры</option></select></label>' +
+        '<label>Карта <input type="search" data-gf-action-card></label><div data-gf-action-list></div>' +
+        (game.trace_truncated ? '<p class="meta">Журнал обрезан движком.</p>' : '') + '</details>'
+      : '<span class="meta">—</span>';
+    return '<tr class="' + esc(outcome) + '"><td>' + esc(game.index || start + position + 1) +
+      '</td><td><b>' + esc(labels[outcome] || labels.unknown) + '</b></td><td>' +
+      esc(game.turn == null ? "—" : game.turn) + '</td><td>' +
+      esc(game.end_reason || "—") + '</td><td><code>' +
+      esc(replay.seed ?? seed ?? "—") + '</code></td><td>' + actionPreview + '</td></tr>';
+  }).join("");
+  return '<div class="gf-table-wrap"><table><thead><tr><th>№</th><th>Итог</th>' +
+    '<th>Ход</th><th>Причина завершения</th><th>Seed</th><th>Ключевые события</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div><p class="meta">' +
+    (shown.length ? (start + 1) + '–' + (start + shown.length) + ' из ' + records.length
+      : "Партий с таким исходом нет") + '</p>';
+}
+
+function gfJournalActions(actions, filter, card = "") {
   const actionText = (action) => {
     const player = action.player ? action.player + ": " : "";
-    if (action.type === "turn_began") return "Ход " + action.turn + " — " + (action.player || "—");
+    if (action.type === "turn_began") return "Начало хода — " + (action.player || "—");
+    if (action.type === "mulligan") return player + "муллиган";
+    if (action.type === "zone_changed") return player + (action.card || "карта") +
+      " · " + (action.from || "—") + " → " + (action.to || "—");
+    if (action.type === "card_tapped" || action.type === "card_untapped") {
+      return player + (action.card || "карта") + (action.type === "card_tapped" ? " повёрнута" : " развёрнута");
+    }
     if (action.type === "land_played") return player + "земля " + (action.card || "—");
     if (action.type === "spell_cast") return player + "разыграна " + (action.card || "—") +
       (action.targets ? " → " + action.targets : "");
@@ -429,44 +515,137 @@ function gfRenderGameRecords(result) {
     if (action.type === "life_changed") return (action.player || "Игрок") +
       ": жизни " + action.from + " → " + action.to;
     if (action.type === "game_finished") return "Игра завершена · победитель " + (action.winner || "—");
-    return "";
+    return player + [action.type, action.card, action.description].filter(Boolean).join(" · ");
   };
-  const rows = shown.map((game, position) => {
-    const outcome = String(game.outcome || "unknown").toLowerCase();
-    const replay = game.replay || {};
-    const actions = (Array.isArray(game.actions) ? game.actions : [])
-      .map(actionText).filter(Boolean);
-    const actionPreview = actions.length
-      ? '<details class="gf-actions"><summary>' + actions.length +
-        '</summary><ol>' + actions.slice(0, 80).map((line) => '<li>' + esc(line) + '</li>').join("") +
-        '</ol>' + (actions.length > 80 ? '<p class="meta">Показаны первые 80 ключевых событий.</p>' : "") +
-        '</details>'
-      : '<span class="meta">—</span>';
-    return '<tr class="' + esc(outcome) + '"><td>' + esc(game.index || position + 1) +
-      '</td><td><b>' + esc(labels[outcome] || labels.unknown) + '</b></td><td>' +
-      esc(game.turn == null ? "—" : game.turn) + '</td><td>' +
-      esc(game.end_reason || "—") + '</td><td><code>' +
-      esc(replay.seed == null ? result.seed == null ? "—" : result.seed : replay.seed) +
-      '</code></td><td>' + actionPreview + '</td></tr>';
-  }).join("");
-  const omitted = records.length > shown.length
-    ? '<p class="meta">Показаны первые ' + shown.length + ' из ' + records.length +
-      '. Полный список доступен через API эксперимента.</p>' : "";
-  const traced = records.filter((game) => game.trace_available).length;
-  return '<details class="gf-games" open><summary>Отдельные партии — ' + records.length +
-    '</summary><div class="gf-table-wrap"><table><thead><tr><th>№</th><th>Итог</th>' +
-    '<th>Ход</th><th>Причина завершения</th><th>Seed</th><th>Ключевые события</th></tr></thead><tbody>' +
-    rows + '</tbody></table></div>' + omitted +
-    '<p class="meta"><b>Уровень данных:</b> итоги партий. Полная последовательность действий ' +
-    (traced === records.length ? "доступна; внутренние рассуждения AI и пасы приоритета не записываются."
-      : "пока не записывается Forge.") + '</p></details>';
+  const predicates = {
+    candidate: (e) => /candidate/i.test(e.player || ""),
+    spell: (e) => /^(spell|ability)_/.test(e.type),
+    land: (e) => /^(land_played|card_tapped|card_untapped)$/.test(e.type),
+    zone: (e) => e.type === "zone_changed",
+    finish: (e) => e.type === "game_finished",
+  };
+  const selected = actions.filter((event) => (!predicates[filter] || predicates[filter](event)) &&
+    (!card || [event.card, event.source, event.targets].some((value) =>
+      String(value || "").toLowerCase().includes(card))));
+  if (!selected.length) return '<p class="meta">Нет событий по этому фильтру.</p>';
+  let turn = null;
+  return '<ol>' + selected.map((event) => {
+    const banner = event.turn !== turn ? '<b>' + (event.turn ? "Ход " + esc(event.turn) : "До первого хода") +
+      '</b> · ' : '';
+    turn = event.turn;
+    return '<li>' + banner + esc(actionText(event)) + '</li>';
+  }).join("") + '</ol>';
 }
+
+function gfRefreshJournalPage(container, delta = 0) {
+  const outcome = container.querySelector("[data-gf-journal-outcome]").value;
+  const records = outcome ? gfJournalRecords.filter((row) => row.outcome === outcome) : gfJournalRecords;
+  gfJournalPage = Math.max(0, Math.min(gfJournalPage + delta,
+    Math.ceil(records.length / GF_JOURNAL_PAGE_SIZE) - 1));
+  container.querySelector("[data-gf-journal-rows]").innerHTML = gfJournalRows(records, gfJournalSeed);
+}
+
+function gfRefreshGameTrace(panel) {
+  const game = gfJournalRecords.find((row) => String(row.index) === panel.dataset.gfGame);
+  panel.querySelector("[data-gf-action-list]").innerHTML = gfJournalActions(
+    game?.actions || [], panel.querySelector("[data-gf-action-filter]").value,
+    panel.querySelector("[data-gf-action-card]").value.trim().toLowerCase());
+}
+
+function gfUntapLine(records, land, source) {
+  const counts = {entered: 0, targeted: 0, untapped: 0, won: 0};
+  for (const game of records) {
+    let inPlay = false;
+    let targetedTurn = null;
+    let entered = false;
+    let targeted = false;
+    let untapped = false;
+    for (const event of game.actions) {
+      if (!/candidate/i.test(event.player || "")) continue;
+      const card = String(event.card || "").trim().toLowerCase();
+      if (card === land && event.type === "zone_changed") {
+        if (/^battlefield$/i.test(event.to || "")) entered = inPlay = true;
+        if (/^battlefield$/i.test(event.from || "") && !/^battlefield$/i.test(event.to || "")) {
+          inPlay = false;
+          targetedTurn = null;
+        }
+      }
+      if (card === land && event.type === "land_played") entered = inPlay = true;
+      if (!inPlay) continue;
+      if (card === source && /^(spell_cast|ability_activated)$/.test(event.type) &&
+          event.turn > 0 && String(event.targets || "").toLowerCase().includes(land)) {
+        targeted = true;
+        targetedTurn = event.turn;
+      }
+      if (card === land && event.type === "card_untapped" && targetedTurn === event.turn) {
+        untapped = true;
+      }
+    }
+    counts.entered += Number(entered);
+    counts.targeted += Number(targeted);
+    counts.untapped += Number(untapped);
+    counts.won += Number(untapped && game.outcome === "win");
+  }
+  return counts;
+}
+
+function gfMilestones(container) {
+  const input = container.querySelector("[data-gf-milestone]");
+  const name = input.value.trim().toLowerCase();
+  const output = container.querySelector("[data-gf-milestone-result]");
+  if (!name) { output.textContent = ""; return; }
+  const stages = [
+    ["Попала в руку", (e) => e.type === "zone_changed" && /hand/i.test(e.to || "")],
+    ["Вышла на поле", (e) => e.type === "land_played" ||
+      (e.type === "zone_changed" && /battlefield/i.test(e.to || ""))],
+    ["Разыграна", (e) => e.type === "spell_cast"],
+    ["Развёрнута", (e) => e.type === "card_untapped"],
+  ];
+  const observed = gfJournalRecords.filter((row) => row.actions?.length && !row.trace_truncated);
+  if (!observed.length) { output.textContent = "Нет полных журналов."; return; }
+  const cards = observed.map((row) => row.actions.filter((e) =>
+    /candidate/i.test(e.player || "") && String(e.card || "").toLowerCase() === name));
+  const sourceLabel = container.querySelector("[data-gf-untap-source]").value.trim();
+  const line = sourceLabel ? gfUntapLine(observed, name, sourceLabel.toLowerCase()) : null;
+  output.innerHTML = '<p class="meta">' + esc(input.value.trim()) + ' · партии с событием</p><ul>' +
+    stages.map(([label, matches]) => '<li>' + label + ' — ' +
+      cards.filter((events) => events.some(matches)).length + ' из ' + observed.length + '</li>').join("") +
+    '</ul><p class="meta">Разворот включает обычный шаг разворота. Числа отражают независимые события.</p>' +
+    (line ? '<p><b>Последовательность с ' + esc(sourceLabel) + '</b></p><ol>' +
+      '<li>Земля вышла на поле — ' + line.entered + ' из ' + observed.length + '</li>' +
+      '<li>Источник указал землю целью — ' + line.targeted + ' из ' + line.entered + '</li>' +
+      '<li>Земля развернулась после этого в том же ходу — ' + line.untapped + ' из ' + line.targeted + '</li>' +
+      '<li>Партия закончилась победой — ' + line.won + ' из ' + line.untapped + '</li></ol>' +
+      '<p class="meta">Порядок событий виден в журнале. Причина разворота и связь с победой из этих событий не определяются.</p>' : "");
+}
+
+const gfStatsPanel = $("#gf-stats");
+gfStatsPanel.addEventListener("toggle", (ev) => {
+  if (ev.target.matches("[data-gf-game]") && ev.target.open) gfRefreshGameTrace(ev.target);
+}, true);
+gfStatsPanel.addEventListener("click", (ev) => {
+  const page = ev.target.closest("[data-gf-page]");
+  if (page) gfRefreshJournalPage(page.closest(".gf-games"), Number(page.dataset.gfPage));
+  if (ev.target.closest("[data-gf-milestone-run]")) gfMilestones(ev.target.closest(".gf-games"));
+});
+gfStatsPanel.addEventListener("change", (ev) => {
+  if (ev.target.matches("[data-gf-journal-outcome]")) {
+    gfJournalPage = 0;
+    gfRefreshJournalPage(ev.target.closest(".gf-games"));
+  }
+  if (ev.target.matches("[data-gf-action-filter]")) gfRefreshGameTrace(ev.target.closest("[data-gf-game]"));
+});
+gfStatsPanel.addEventListener("input", (ev) => {
+  if (ev.target.matches("[data-gf-action-card]")) gfRefreshGameTrace(ev.target.closest("[data-gf-game]"));
+});
 
 function gfRenderDiagnostics(diagnostics) {
   if (!diagnostics || !diagnostics.games_analyzed) return "";
   const metrics = diagnostics.metrics || {};
   const lands = metrics.no_land_by_turn_2 || {};
   const spells = metrics.no_spell_by_turn_4 || {};
+  const observed = (item) => item.pct == null ? "нет наблюдений" :
+    item.games + " из " + item.total + (item.unknown ? " · неизвестно: " + item.unknown : "");
   const findings = (diagnostics.findings || []).map((item) =>
     '<li class="' + esc(item.severity || "info") + '"><b>' + esc(item.title) +
     '</b><span>' + esc(item.evidence || "") + '</span></li>'
@@ -482,10 +661,10 @@ function gfRenderDiagnostics(diagnostics) {
     '<h4>' + diagnostics.games_analyzed + ' разобранных партий</h4></div><em>' +
     (diagnostics.sample_sufficient ? "первичная выборка" : "данных пока мало") + '</em></div>' +
     '<div class="gf-diag-metrics"><div><b>' + esc(lands.pct == null ? "—" : lands.pct + "%") +
-    '</b><span>без земли к ходу 2<br>' + esc(lands.games || 0) + ' из ' + esc(lands.total || 0) +
+    '</b><span>без земли ко второму своему ходу<br>' + esc(observed(lands)) +
     '</span></div><div><b>' + esc(spells.pct == null ? "—" : spells.pct + "%") +
-    '</b><span>без заклинания к ходу 4<br>' + esc(spells.games || 0) + ' из ' +
-    esc(spells.total || 0) + '</span></div><div><b>' +
+    '</b><span>без заклинания к четвёртому своему ходу<br>' + esc(observed(spells)) +
+    '</span></div><div><b>' +
     esc(metrics.median_first_spell_turn == null ? "—" : metrics.median_first_spell_turn) +
     '</b><span>медианный первый<br>розыгрыш</span></div></div>' +
     (findings ? '<ul class="gf-diag-findings">' + findings + '</ul>' : "") +
@@ -560,7 +739,7 @@ function gfRenderSimulation(simulation) {
       esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
       esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
     gfRenderWinCurve(turns) +
-    gfRenderDiagnostics(result.diagnostics) +
+    gfRenderDiagnostics(result.diagnostics?.schema === "mtgh-diagnostics-v2" ? result.diagnostics : null) +
     gfRenderGameRecords(result) +
     '<div class="gf-next"><h4>Как читать результат</h4><ol>' +
       '<li><b>Победы</b> показывают, завершает ли колода свой план без нормального сопротивления.</li>' +

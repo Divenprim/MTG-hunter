@@ -122,6 +122,7 @@ with sync_playwright() as pw:
 
     print()
     print("=== правка прямо из матрицы ===")
+    page.click("#fam-edit")
     before = len([c for c in get("/api/decks/%s" % ids[0])["deck"]["cards"]
                   if c["name"] == "Fog"])
     page.evaluate("""() => {

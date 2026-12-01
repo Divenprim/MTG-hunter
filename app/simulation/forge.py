@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import forge_update, storage
+from .. import forge_update, formats, storage
 
 from .engine import SimulationEngine
 from .diagnostics import diagnose_game_records
@@ -234,8 +234,10 @@ class _ForgeWorker:
                 self._stop(process)
                 raise ForgeBridgeError("Forge worker завершился до начала расчёта") from exc
 
+            games = int((document.get("request") or {}).get("games", 1))
+            timeout = max(self.timeout, min(3600, games * 3))
             expired = threading.Event()
-            timer = threading.Timer(self.timeout, lambda: (expired.set(), self._stop(process)))
+            timer = threading.Timer(timeout, lambda: (expired.set(), self._stop(process)))
             timer.daemon = True
             timer.start()
             try:
@@ -244,7 +246,7 @@ class _ForgeWorker:
                     if not line:
                         if expired.is_set():
                             raise ForgeBridgeError(
-                                f"Forge worker не ответил за {self.timeout:g} с"
+                                f"Forge worker не ответил за {timeout:g} с"
                             )
                         raise ForgeBridgeError("Forge worker был остановлен")
                     try:
@@ -377,6 +379,7 @@ class ForgeEngine(SimulationEngine):
                 "В локальной базе не найдены: " + ", ".join(sorted(set(unknown)))
                 + "; Forge проверит их при загрузке"
             )
+        legality = formats.check(deck, fmt) if fmt in formats.FORMAT_SIZE else None
         return {
             "ready": not errors,
             "engine": self.engine_id,
@@ -386,6 +389,12 @@ class ForgeEngine(SimulationEngine):
             "expected_cards": expected,
             "errors": errors,
             "warnings": warnings,
+            "legality": {
+                "format": fmt,
+                "fits": legality["verdict"] == "fits",
+                "problems": [row["text"] for row in legality["rules"]] +
+                [f'{row["name"]}: {row["text"]}' for row in legality["blockers"]],
+            } if legality else None,
             "deck": {
                 "name": deck.get("name"),
                 "cards": playable,

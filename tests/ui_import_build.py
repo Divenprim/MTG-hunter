@@ -72,14 +72,9 @@ with sync_playwright() as pw:
     # --------------------------------------------------- разобрать список
     page.click('.tab[data-tab="deck"]')
     page.wait_for_timeout(1200)
-    page.evaluate("""(text) => {
-      const box = document.querySelector('#deck-text');
-      box.value = text;
-      box.dispatchEvent(new Event('input', {bubbles: true}));
-      const details = document.querySelector('#panel-deck details.help');
-      if (details) details.open = true;
-    }""", LIST)
-    page.evaluate("() => document.querySelector('#deck-text-btn').click()")
+    page.click("#deck-mode-text")
+    page.fill("#deck-text", LIST)
+    page.click("#deck-text-btn")
     page.wait_for_timeout(4000)
 
     ok(page.evaluate("() => (currentDeck && currentDeck.entries || []).length") > 0,

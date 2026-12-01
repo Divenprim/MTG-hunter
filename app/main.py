@@ -135,6 +135,7 @@ class HuntIn(BaseModel):
     # Leave out the copies already ordered and on their way. Off by default:
     # a card in the post is not a card you have.
     skip_ordered: bool = False
+    exclude_basic_lands: bool = False
 
 
 class HuntLookupIn(BaseModel):
@@ -172,6 +173,7 @@ class ReplanIn(BaseModel):
     pins: dict[str, str] = Field(default_factory=dict)
     # A seller the user would rather buy everything from.
     prefer_seller: str = ""
+    compare: bool = False
 
 
 class OffersIn(BaseModel):
@@ -1546,8 +1548,8 @@ def decks_format_theme(deck_id: str, fmt: str) -> Any:
 @app.post("/api/decks/{deck_id}/versions")
 def decks_save_version(deck_id: str, payload: VersionIn) -> Any:
     try:
-        store().save_version(deck_id, payload.label)
-        return {"deck": _deck_payload(deck_id)}
+        version_id = store().save_version(deck_id, payload.label)
+        return {"deck": _deck_payload(deck_id), "version_id": version_id}
     except DeckError as exc:
         return _deck_error(exc)
 
@@ -3378,7 +3380,7 @@ def hunt_replan(payload: ReplanIn) -> dict[str, Any]:
         pins=pins, prefer_seller=payload.prefer_seller or None,
         seller_fee=_seller_fee(payload.seller_fee),
     )
-    return {
+    answer = {
         "hunt_id": payload.hunt_id,
         "wants": [w.as_dict() for w in wants],
         "plan": plan,
@@ -3386,6 +3388,31 @@ def hunt_replan(payload: ReplanIn) -> dict[str, Any]:
         "rejected_count": sum(1 for c in candidates if c.rejected),
         "refused_count": sum(1 for c in candidates if c.refused),
     }
+    if payload.compare:
+        fee = _seller_fee(payload.seller_fee)
+        profiles = [("price", fee), ("sellers", fee)]
+        if fee and fee < 5000:
+            profiles += [("sellers", min(5000, fee * 2)), ("sellers", min(5000, fee * 4))]
+        options = {}
+        for strategy, weight in dict.fromkeys(profiles):
+            trial = plan if (strategy, weight) == (payload.strategy, fee) else build_plan(
+                wants, candidates, prefer=strategy, pins=pins,
+                prefer_seller=payload.prefer_seller or None, seller_fee=weight,
+            )
+            sellers = trial["sellers"]
+            missing = sum(row["still_missing"] for row in trial["unfilled"])
+            shipping = sellers * fee
+            row = {
+                "strategy": strategy, "search_fee": weight, "sellers": sellers,
+                "missing": missing, "cards": trial["total"], "shipping": shipping,
+                "total": trial["total"] + shipping, "unpriced": trial["unpriced_copies"],
+            }
+            key = (sellers, missing, row["unpriced"])
+            if key not in options or row["total"] < options[key]["total"]:
+                options[key] = row
+        answer["comparison"] = sorted(options.values(), key=lambda row: (
+            row["missing"], row["unpriced"], row["total"], row["sellers"]))
+    return answer
 
 
 @app.post("/api/hunt")
@@ -3399,6 +3426,10 @@ def hunt(payload: HuntIn) -> dict[str, Any]:
         collection if isinstance(collection, dict) else {},
         ordered=orders.ordered_counts() if payload.skip_ordered else None,
     )
+    if wants and payload.exclude_basic_lands:
+        wants = [want for want in wants if not manabase.is_basic(db().by_name(want.name))]
+        if not wants:
+            return {"wants": [], "note": "После исключения базовых земель список пуст."}
     if not wants:
         return {
             "wants": [],
@@ -4328,6 +4359,11 @@ def shops_known() -> dict[str, Any]:
             for domain, cfg in sorted(shops.SHOPS.items())
         ]
     }
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    return Response(status_code=204)
 
 
 @app.middleware("http")

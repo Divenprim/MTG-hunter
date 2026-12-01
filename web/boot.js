@@ -42,9 +42,15 @@
     $("#f-users").checked = hf.include_users !== false;
     $("#f-needlang").checked = !!hf.require_stated_language;
     $("#f-needcond").checked = !!hf.require_stated_condition;
+    $("#f-no-basics").checked = !!hf.exclude_basic_lands;
+    $("#f-collection").checked = hf.use_collection !== false;
+    $("#f-skip-ordered").checked = !!hf.skip_ordered;
+    if (hf.strategy) $("#f-strategy").value = hf.strategy;
+    if (Number.isFinite(hf.shipping)) $("#f-sellerfee").value = hf.shipping;
   }
 
-  showTab(store.get("tab", "search"));
+  if (appRoute()) appRestoreRoute();
+  else showTab(store.get("tab", "search"), {fromHistory: true});
 
   try {
     const r = await api("/api/collection");

@@ -453,17 +453,20 @@
 
 <!-- ------------------------------------------------------------------ DECK -->
 <section class="panel" id="panel-deck">
+  <div class="row tight wrap" role="group" aria-label="Способ импорта">
+    <button type="button" class="ghost" id="deck-mode-url" aria-pressed="true" aria-controls="deck-url-form">По ссылке</button>
+    <button type="button" class="ghost" id="deck-mode-text" aria-pressed="false" aria-controls="deck-text-form">Из списка</button>
+  </div>
   <form class="toolbar" id="deck-url-form">
-    <input type="text" id="deck-url" placeholder="archidekt.com/decks/… · moxfield.com/decks/… · mtgtop8.com/event?e=…&d=…">
+    <input type="text" id="deck-url" aria-label="Ссылка на колоду" placeholder="archidekt.com/decks/… · moxfield.com/decks/… · mtgtop8.com/event?e=…&d=…">
     <button type="submit">Загрузить по ссылке</button>
   </form>
-  <details class="help">
-    <summary>Или вставить списком</summary>
-    <textarea id="deck-text" rows="10" placeholder="4 Lightning Bolt&#10;2 Sol Ring&#10;&#10;Sideboard&#10;3 Rest in Peace"></textarea>
+  <form id="deck-text-form" hidden>
+    <textarea id="deck-text" aria-label="Список карт" rows="10" placeholder="4 Lightning Bolt&#10;2 Sol Ring&#10;&#10;Sideboard&#10;3 Rest in Peace"></textarea>
     <div class="row tight">
-      <button id="deck-text-btn">Разобрать список</button>
+      <button type="submit" id="deck-text-btn">Разобрать список</button>
     </div>
-  </details>
+  </form>
   <div class="meta" id="deck-meta"></div>
   <div id="deck-stats"></div>
 
@@ -542,6 +545,8 @@
   недостающее из колоды: «Билдер» → колода → «В охоту».</div>
   <textarea id="hunt-wants" rows="5" placeholder="4 Lightning Bolt&#10;1 Ragavan, Nimble Pilferer"></textarea>
   <p class="meta">Строки с пометкой «[к покупке]» содержат остаток после вычета коллекции.</p>
+  <div class="meta" id="hunt-meta" role="status"></div>
+  <div id="hunt-comparison"></div>
 
   <fieldset class="filters">
     <legend>Фильтры охоты</legend>
@@ -574,19 +579,20 @@
       </label>
       <label title="«Меньше продавцов» тратит на избежание лишнего продавца ровно столько, сколько он стоит в поле рядом, и ни рубля сверх.">Стратегия
         <select id="f-strategy">
-          <option value="sellers">меньше продавцов</option>
+          <option value="sellers">карты + доставка</option>
           <option value="price">минимальная цена за карту</option>
         </select>
       </label>
       <!-- Что стоит лишний продавец: пересылка, переписка, ещё одна посылка.
            План доплачивает до этой суммы, чтобы не брать ещё одного, и больше
            не доплачивает: раньше он экономил продавцов любой ценой. -->
-      <label title="Во сколько обходится один лишний продавец: пересылка и ожидание. План доплатит до этой суммы, чтобы обойтись без него, и ни рубля сверх.">Лишний продавец стоит, руб
+      <label title="Расчётная стоимость одного отправления от каждого продавца.">Доставка от продавца, ₽
         <input type="number" id="f-sellerfee" min="0" max="5000" step="50" value="250">
       </label>
       <label class="inline"><input type="checkbox" id="f-shops" checked> магазины</label>
       <label class="inline"><input type="checkbox" id="f-users" checked> частные продавцы</label>
       <label class="inline"><input type="checkbox" id="f-collection" checked> вычесть коллекцию</label>
+      <label class="inline"><input type="checkbox" id="f-no-basics"> исключить базовые земли</label>
       <label class="inline"><input type="checkbox" id="f-needlang"> язык обязательно указан</label>
       <label class="inline"><input type="checkbox" id="f-needcond"> состояние обязательно указано</label>
       <!-- Заказанное и ещё не полученное: по умолчанию всё равно ищем, потому
@@ -602,11 +608,11 @@
     </div>
   </fieldset>
 
-  <div class="meta" id="hunt-meta"></div>
   <!-- Card-level decisions: how many copies, and what you decided not to buy.
        Offer-level refusals sit in the plan rows themselves. -->
   <div id="hunt-choices" hidden></div>
   <div class="row" id="hunt-actions" hidden>
+    <button id="hunt-compare" type="button" class="ghost">Сравнить планы</button>
     <!-- Посылка стоит одинаково, одна в ней карта или двадцать. Если
          продавец уже в плане, добрать у него остальное -- бесплатно по
          доставке, и это главный способ сэкономить, какой тут вообще есть. -->
@@ -698,6 +704,7 @@
         <b>Вся группа:</b>
         <button type="button" class="ghost" data-group="specs">Спеки рядом</button>
         <button type="button" class="ghost" data-group="hands">Руки рядом</button>
+        <button type="button" class="ghost" data-group="forge">Сравнить Forge</button>
         <button type="button" class="ghost" data-group="buy">Что докупить</button>
       </div>
       <div id="fam-group" hidden></div>
@@ -974,7 +981,7 @@
 
 <!-- ----------------------------------------------------------------- MODAL -->
 <div class="overlay" id="overlay" hidden>
-  <div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-card-title">
     <button class="modal-close" id="modal-close" title="Esc">×</button>
     <div id="modal-body"></div>
   </div>
@@ -982,7 +989,7 @@
 
 <!-- ------------------------------------------------------------- GOLDFISH -->
 <div class="overlay" id="gf-overlay" hidden>
-  <div class="modal" id="gf-modal" role="dialog" aria-modal="true">
+  <div class="modal" id="gf-modal" role="dialog" aria-modal="true" aria-labelledby="gf-title">
     <button class="modal-close" id="gf-close" title="Esc">×</button>
     <h2 id="gf-title">Проверка колоды</h2>
     <div id="gf-mode-guide" class="gf-mode-guide"></div>

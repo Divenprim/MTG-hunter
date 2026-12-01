@@ -19,6 +19,9 @@ let famName = null;
 let famPicked = new Set();          // колоды для разового сравнения
 let famRows = new Set();            // строки, отмеченные под модуль
 let famModules = [];
+let famEditing = false;
+let famEditBusy = false;
+let famEditUndo = null;
 
 const FAM_GROUPS = [
   ["core", "Ядро", "есть во всех исполнениях — это и есть колода"],
@@ -42,6 +45,8 @@ async function famLoad(name) {
 
 async function famOpen(name) {
   famName = name;
+  famEditing = false;
+  famEditUndo = null;
   famRows = new Set();
   try {
     famData = await api("/api/family?name=" + encodeURIComponent(name));
@@ -64,6 +69,8 @@ function famGroupReady() {
 async function famCompare() {
   if (famPicked.size < 2) return toast("Отметьте хотя бы две колоды", true);
   famName = null;
+  famEditing = false;
+  famEditUndo = null;
   famRows = new Set();
   try {
     famData = await post("/api/family/compare",
@@ -130,11 +137,11 @@ function famCell(row, variant) {
   const n = row.counts[variant.id] || 0;
   const side = row.in_side[variant.id] || 0;
   return '<span class="famcell' + (n ? "" : " zero") + '">' +
-      '<button class="famminus" data-less="' + esc(row.name) + "|" +
-        esc(variant.id) + '" title="убрать одну">−</button>' +
+      (famEditing ? '<button class="famminus" data-less="' + esc(row.name) + "|" +
+        esc(variant.id) + '" title="убрать одну">−</button>' : "") +
       "<b>" + (n || (side ? "сб" : "·")) + "</b>" +
-      '<button class="famplus" data-more="' + esc(row.name) + "|" +
-        esc(variant.id) + '" title="добавить одну">+</button>' +
+      (famEditing ? '<button class="famplus" data-more="' + esc(row.name) + "|" +
+        esc(variant.id) + '" title="добавить одну">+</button>' : "") +
     "</span>";
 }
 
@@ -149,6 +156,9 @@ function famRender() {
       '<span class="meta">' + t.variants + " исполнения · " + t.names +
         " назв. · ядро " + t.core_names + " назв. / " + t.core_copies +
         " шт. · сменных " + t.flex_names + "</span>" +
+      '<button type="button" class="ghost tiny" id="fam-edit" aria-pressed="' +
+        famEditing + '">' + (famEditing ? "Завершить правку" : "Редактировать матрицу") + '</button>' +
+      (famEditUndo ? '<button type="button" class="ghost tiny" id="fam-edit-undo">Отменить правку</button>' : "") +
       (data.name
         ? ""
         : '<button class="ghost tiny" id="fam-join">объединить в семейство</button>') +
@@ -249,6 +259,25 @@ $("#panel-family").addEventListener("click", async (ev) => {
 
   if (t.id === "fam-compare") return famCompare();
 
+  if (t.id === "fam-edit" && !famEditBusy) {
+    famEditing = !famEditing;
+    famRender();
+    $("#fam-edit").focus();
+    return;
+  }
+  if (t.id === "fam-edit-undo" && famEditUndo && !famEditBusy) {
+    const undo = famEditUndo;
+    if (!window.confirm("Восстановить снимок колоды перед последней правкой матрицы?")) return;
+    famEditBusy = true;
+    try {
+      await post("/api/decks/" + undo.deckId + "/versions/" + undo.version + "/restore", {});
+      famEditUndo = null;
+      await famRefreshMatrix();
+    } catch (e) { toast(e.message, true); }
+    finally { famEditBusy = false; }
+    return;
+  }
+
   const open = t.closest("[data-open]");
   if (open) {
     showTab("builder");
@@ -290,10 +319,12 @@ $("#panel-family").addEventListener("click", async (ev) => {
   // Плюс и минус правят колоду прямо из матрицы: это и есть доработка
   // исполнения, ради которой на неё смотрят.
   const step = t.closest("[data-more], [data-less]");
-  if (step) {
+  if (step && famEditing && !famEditBusy) {
     const [name, deckId] = (step.dataset.more || step.dataset.less).split("|");
     const add = !!step.dataset.more;
+    famEditBusy = true;
     try {
+      const backup = await post("/api/decks/" + deckId + "/versions", {label: "Перед правкой в матрице"});
       if (add) {
         await post("/api/decks/" + deckId + "/cards",
                    { cards: [{ name: name, quantity: 1, section: "main" }] });
@@ -311,12 +342,10 @@ $("#panel-family").addEventListener("click", async (ev) => {
           await api("/api/decks/" + deckId + "/cards/" + card.id, { method: "DELETE" });
         }
       }
-      famData = famName
-        ? await api("/api/family?name=" + encodeURIComponent(famName))
-        : await post("/api/family/compare",
-                     { deck_ids: famData.variants.map((v) => v.id) });
-      famRender();
+      famEditUndo = {deckId, version: backup.version_id};
+      await famRefreshMatrix();
     } catch (e) { toast(e.message, true); }
+    finally { famEditBusy = false; }
     return;
   }
 
@@ -362,3 +391,11 @@ $("#panel-family").addEventListener("click", async (ev) => {
     } catch (e) { toast(e.message, true); }
   }
 });
+
+async function famRefreshMatrix() {
+  famData = famName
+    ? await api("/api/family?name=" + encodeURIComponent(famName))
+    : await post("/api/family/compare", {deck_ids: famData.variants.map((v) => v.id)});
+  famRender();
+  famGroupReady();
+}

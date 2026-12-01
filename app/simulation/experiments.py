@@ -162,6 +162,6 @@ def diagnostics(run: dict[str, Any]) -> dict[str, Any]:
     """Return stored diagnostics or deterministically rebuild them from events."""
     simulation = simulation_result(run)
     found = simulation.get("diagnostics")
-    if isinstance(found, dict):
+    if isinstance(found, dict) and found.get("schema") == "mtgh-diagnostics-v2":
         return found
     return diagnose_game_records(simulation.get("game_records"))

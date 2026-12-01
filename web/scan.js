@@ -74,6 +74,14 @@ async function scanRefreshStatus() {
       box.hidden = false;
       $("#scan-start").disabled = true;
     }
+    if (!s.art_ready) box.innerHTML +=
+      '<p class="meta">Для точной печати откройте полную Windows-сборку с базой отпечатков.</p>';
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      box.innerHTML += '<p class="meta">Для камеры на телефоне откройте HTTPS-адрес, ' +
+        'который показывает MTG-Hunter-Phone-Camera.bat. Здесь можно загрузить снимок файлом.</p>';
+    }
+    box.insertAdjacentHTML("beforeend",
+      '<button class="ghost tiny" type="button" data-scan-refresh>Проверить снова</button>');
     return s;
   } catch (e) {
     $("#scan-dbstate").textContent = e.message;
@@ -81,6 +89,10 @@ async function scanRefreshStatus() {
     return null;
   }
 }
+
+$("#scan-dbstate").addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-scan-refresh]")) scanRefreshStatus();
+});
 
 /* ----------------------------------------------------------------- камера */
 

@@ -25,6 +25,7 @@ let fgSpecs = null;
 let fgSim = null;
 let fgHands = null;
 let fgBuy = null;
+let fgForge = null;
 let fgMode = store.get("fam.buymode", "byturn");
 let fgBasics = false;     // базовые земли в списке покупок: лес есть у всех
 let fgHandSize = 7;
@@ -70,6 +71,17 @@ async function fgLoad() {
     if (fgView === "buy" && !fgBuy) {
       fgBuy = await fgAsk("shopping", { mode: fgMode, basics: fgBasics });
     }
+    if (fgView === "forge" && !fgForge) {
+      const variants = famData.variants.slice();
+      const histories = await Promise.all(variants.map((variant) => api(
+        "/api/decks/" + encodeURIComponent(variant.id) + "/simulations/history?limit=20")));
+      if (variants.map((v) => v.id).join() === famData.variants.map((v) => v.id).join()) {
+        fgForge = variants.map((variant, i) => ({
+          variant, runs: (histories[i].runs || []).filter((run) =>
+            run.engine === "forge" && run.status === "completed" && run.summary?.games),
+        }));
+      }
+    }
   } catch (e) {
     toast(e.message, true);
   } finally {
@@ -85,6 +97,7 @@ function fgReset() {
   fgSim = null;
   fgHands = null;
   fgBuy = null;
+  fgForge = null;
   if (fgView) { fgRender(); fgLoad(); }
 }
 
@@ -300,10 +313,35 @@ function fgBuyHtml() {
   );
 }
 
+function fgForgeHtml() {
+  if (!fgForge) return '<p class="meta">Загружаю историю Forge…</p>';
+  const scenario = (run) => JSON.stringify([
+    run.engine_version, run.summary?.opponent, run.summary?.seed, run.request?.games,
+    run.request?.opponents, run.request?.mulligan, run.request?.turns, run.request?.hand_size,
+  ]);
+  const shared = fgForge[0]?.runs.find((run) => run.summary?.seed != null &&
+    run.summary?.opponent && fgForge.every((row) =>
+      row.runs.some((item) => scenario(item) === scenario(run))));
+  const rows = fgForge.map(({variant, runs}) => {
+    const run = shared ? runs.find((item) => scenario(item) === scenario(shared)) : runs[0];
+    if (!run) return '<tr><td>' + esc(variant.name) + '</td><td colspan="5">Нет прогона</td></tr>';
+    const info = run.summary;
+    return '<tr><td>' + esc(variant.name) + '</td><td>' + esc(info.games) +
+      '</td><td>' + esc(info.win_rate ?? "—") + '%</td><td>' + esc(info.median_win_turn ?? "—") +
+      '</td><td>' + esc(info.seed ?? "—") + '</td><td>' + esc(run.engine_version || "—") + '</td></tr>';
+  }).join("");
+  return '<p class="meta">' + (shared
+    ? 'Найдены серии с общими настройками, seed и соперником. Показаны сохранённые снимки списков.'
+    : 'Общего прогона пока нет. Ниже последние серии. Для сравнения запустите Forge для каждой колоды с одинаковым seed и числом партий.') +
+    '</p><div class="gf-table-wrap"><table class="fgtable"><thead><tr><th>Колода</th><th>Партий</th>' +
+    '<th>Победы</th><th>Медиана хода победы</th><th>Seed</th><th>Forge</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>';
+}
+
 function fgRender() {
   if (!fgView) return;
   const title = { specs: "Спеки рядом", hands: "Стартовые руки рядом",
-                  buy: "Что докупить на всю группу" }[fgView];
+                  buy: "Что докупить на всю группу", forge: "Серии Forge рядом" }[fgView];
   fgBox().innerHTML =
     '<div class="fghead"><h3>' + title + "</h3>" +
       '<span class="meta">' + ((famData || {}).variants || []).length +
@@ -311,7 +349,7 @@ function fgRender() {
       '<button type="button" class="ghost tiny" data-fgclose="1">Закрыть</button>' +
     "</div>" +
     (fgView === "specs" ? fgSpecsHtml()
-      : fgView === "hands" ? fgHandsHtml() : fgBuyHtml());
+      : fgView === "hands" ? fgHandsHtml() : fgView === "forge" ? fgForgeHtml() : fgBuyHtml());
 }
 
 /* ------------------------------------------------------------ события ---- */

@@ -11,29 +11,41 @@ def _candidate(value: Any) -> bool:
     return "candidate" in str(value or "").casefold()
 
 
-def _percent(value: int, total: int) -> float:
-    return round(value * 100.0 / total, 1) if total else 0.0
+def _percent(value: int, total: int) -> float | None:
+    return round(value * 100.0 / total, 1) if total else None
 
 
 def _game_facts(raw: dict[str, Any]) -> dict[str, Any]:
     actions = [row for row in raw.get("actions") or [] if isinstance(row, dict)]
+    own_turn = 0
+    own_turns_completed = 0
+    active_turn = False
+    land_turns: list[int] = []
+    spell_turns: list[int] = []
+    for event in actions:
+        kind = event.get("type")
+        if kind == "turn_began":
+            if active_turn:
+                own_turns_completed = own_turn
+            active_turn = _candidate(event.get("player"))
+            if active_turn:
+                own_turn += 1
+        elif own_turn and _candidate(event.get("player")):
+            if kind == "land_played":
+                land_turns.append(own_turn)
+            elif kind == "spell_cast" and event.get("card"):
+                spell_turns.append(own_turn)
     opening = [
         str(row.get("card")) for row in actions
         if row.get("type") == "zone_changed" and _candidate(row.get("player"))
         and row.get("from") == "Library" and row.get("to") == "Hand"
         and int(row.get("turn") or 0) == 0 and row.get("card")
     ]
-    lands = [
-        row for row in actions
-        if row.get("type") == "land_played" and _candidate(row.get("player"))
-    ]
     spells = [
         row for row in actions
         if row.get("type") == "spell_cast" and _candidate(row.get("player"))
         and row.get("card")
     ]
-    turns = [int(row.get("turn") or 0) for row in spells if row.get("turn") is not None]
-    land_turns = [int(row.get("turn") or 0) for row in lands if row.get("turn") is not None]
     return {
         "index": int(raw.get("index") or 0),
         "outcome": str(raw.get("outcome") or "unknown"),
@@ -47,10 +59,12 @@ def _game_facts(raw: dict[str, Any]) -> dict[str, Any]:
         "land_turns": land_turns,
         "first_land_turn": min(land_turns) if land_turns else None,
         "spells": [str(row["card"]) for row in spells],
-        "spell_turns": turns,
-        "first_spell_turn": min(turns) if turns else None,
+        "spell_turns": spell_turns,
+        "first_spell_turn": min(spell_turns) if spell_turns else None,
         "last_spell": str(spells[-1]["card"]) if spells else None,
         "trace_truncated": bool(raw.get("trace_truncated", False)),
+        "own_turns_completed": own_turns_completed,
+        "has_trace": bool(actions),
     }
 
 
@@ -58,17 +72,11 @@ def diagnose_game_records(records: Any) -> dict[str, Any]:
     """Summarize only observable events and attach denominators to claims."""
     rows = [_game_facts(row) for row in records or [] if isinstance(row, dict)]
     total = len(rows)
-    with_trace = sum(1 for row in records or [] if isinstance(row, dict) and row.get("actions"))
+    with_trace = sum(row["has_trace"] for row in rows)
     opening_sizes = [len(row["opening_hand"]) for row in rows if row["opening_hand"]]
     first_spells = [row["first_spell_turn"] for row in rows if row["first_spell_turn"] is not None]
-    no_land_2 = sum(
-        1 for row in rows
-        if not row["land_turns"] or min(row["land_turns"]) > 2
-    )
-    no_spell_4 = sum(
-        1 for row in rows
-        if not row["spell_turns"] or min(row["spell_turns"]) > 4
-    )
+    land_metric = _early_action(rows, "first_land_turn", 2)
+    spell_metric = _early_action(rows, "first_spell_turn", 4)
     cast_counts: Counter[str] = Counter()
     cast_games: Counter[str] = Counter()
     finishers: Counter[str] = Counter()
@@ -79,40 +87,38 @@ def diagnose_game_records(records: Any) -> dict[str, Any]:
             finishers[row["last_spell"]] += 1
 
     findings: list[dict[str, Any]] = []
-    if total < 5:
+    if max(land_metric["total"], spell_metric["total"]) < 5:
         findings.append({
             "code": "small_sample", "severity": "info",
             "title": "Недостаточно партий для устойчивого вывода",
-            "evidence": f"Разобрано {total}; для первичной доли нужно хотя бы 5.",
-            "affected_games": total, "pct": 100.0 if total else 0.0,
+            "evidence": "Для оценки старта нужно хотя бы пять партий с наблюдаемыми ходами.",
+            "affected_games": with_trace, "pct": _percent(with_trace, total),
         })
     else:
-        land_pct = _percent(no_land_2, total)
-        spell_pct = _percent(no_spell_4, total)
-        if land_pct >= 15:
+        if land_metric["total"] >= 5 and land_metric["pct"] >= 15:
             findings.append({
                 "code": "late_first_land", "severity": "bad",
                 "title": "Часть партий начинается без раннего ленддропа",
-                "evidence": f"В {no_land_2} из {total} партий земля не сыграна к ходу 2.",
-                "affected_games": no_land_2, "pct": land_pct,
+                "evidence": f'В {land_metric["games"]} из {land_metric["total"]} партий земля не сыграна ко второму своему ходу.',
+                "affected_games": land_metric["games"], "pct": land_metric["pct"],
             })
-        if spell_pct >= 20:
+        if spell_metric["total"] >= 5 and spell_metric["pct"] >= 20:
             findings.append({
                 "code": "late_first_spell", "severity": "warn",
                 "title": "Колода поздно начинает разыгрывать заклинания",
-                "evidence": f"В {no_spell_4} из {total} партий нет заклинания к ходу 4.",
-                "affected_games": no_spell_4, "pct": spell_pct,
+                "evidence": f'В {spell_metric["games"]} из {spell_metric["total"]} партий нет заклинания к четвёртому своему ходу.',
+                "affected_games": spell_metric["games"], "pct": spell_metric["pct"],
             })
-        if not findings:
+        if not findings and min(land_metric["total"], spell_metric["total"]) >= 5:
             findings.append({
                 "code": "no_common_start_failure", "severity": "good",
                 "title": "Частого провала старта в журнале не видно",
                 "evidence": (
-                    f"Без земли к ходу 2: {no_land_2}/{total}; "
-                    f"без заклинания к ходу 4: {no_spell_4}/{total}."
+                    f'Без земли: {land_metric["games"]}/{land_metric["total"]}; '
+                    f'без заклинания: {spell_metric["games"]}/{spell_metric["total"]}.'
                 ),
-                "affected_games": max(no_land_2, no_spell_4),
-                "pct": max(_percent(no_land_2, total), _percent(no_spell_4, total)),
+                "affected_games": None,
+                "pct": None,
             })
     if any(row["trace_truncated"] for row in rows):
         findings.append({
@@ -124,19 +130,15 @@ def diagnose_game_records(records: Any) -> dict[str, Any]:
         })
 
     return {
-        "schema": "mtgh-diagnostics-v1",
+        "schema": "mtgh-diagnostics-v2",
         "games_analyzed": total,
         "games_with_event_trace": with_trace,
-        "sample_sufficient": total >= 5,
+        "sample_sufficient": min(land_metric["total"], spell_metric["total"]) >= 5,
         "metrics": {
             "median_opening_hand_cards": median(opening_sizes) if opening_sizes else None,
             "median_first_spell_turn": median(first_spells) if first_spells else None,
-            "no_land_by_turn_2": {
-                "games": no_land_2, "total": total, "pct": _percent(no_land_2, total),
-            },
-            "no_spell_by_turn_4": {
-                "games": no_spell_4, "total": total, "pct": _percent(no_spell_4, total),
-            },
+            "no_land_by_turn_2": land_metric,
+            "no_spell_by_turn_4": spell_metric,
         },
         "top_casts": [
             {"card": card, "casts": count, "games": cast_games[card]}
@@ -152,3 +154,16 @@ def diagnose_game_records(records: Any) -> dict[str, Any]:
             "Соперник из Wastes проверяет работу плана, а не матчевый винрейт.",
         ],
     }
+
+
+def _early_action(rows: list[dict[str, Any]], field: str, deadline: int) -> dict[str, Any]:
+    known = absent = 0
+    for row in rows:
+        turn = row[field]
+        if turn is not None and turn <= deadline:
+            known += 1
+        elif row["own_turns_completed"] >= deadline:
+            known += 1
+            absent += 1
+    return {"games": absent, "total": known, "pct": _percent(absent, known),
+            "unknown": len(rows) - known}

@@ -454,7 +454,7 @@ def main():
         ]))
         page.click('.tab[data-tab="deck"]')
         page.wait_for_timeout(300)
-        page.click("#panel-deck details.help summary")   # open the paste box
+        page.click("#deck-mode-text")
         page.fill("#deck-text", "\n".join([
             "4 Lightning Bolt",
             "2 Sol Ring",

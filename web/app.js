@@ -274,8 +274,48 @@ function tabsShowActive() {
   tabsEdges();
 }
 
-function showTab(name) {
-  $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+function appRoute() {
+  const [name, subsection, id, result, run] = location.hash.slice(1).split("/");
+  if (!document.getElementById("panel-" + name)) return null;
+  if (!id) return {name};
+  try { return {name, subsection, id: decodeURIComponent(id),
+    run: result === "run" && run ? decodeURIComponent(run) : null}; }
+  catch { return {name}; }
+}
+
+function appSetRoute(name, subsection, id, run) {
+  const hash = "#" + name + (id ? "/" + subsection + "/" + encodeURIComponent(id) : "") +
+    (run ? "/run/" + encodeURIComponent(run) : "");
+  if (location.hash !== hash) history.pushState({mtgh: true}, "", hash);
+}
+
+async function appRestoreRoute() {
+  const route = appRoute() || {name: "search"};
+  showTab(route.name, {fromHistory: true});
+  if (route.name === "builder" && route.subsection === "deck" && route.id) {
+    const deck = await bdOpen(route.id, false);
+    if (location.hash.includes("/run/") && deck && route.run) {
+      openGoldfish(deck);
+      await gfOpenSavedRun(route.run, false);
+    } else if (typeof gfClose === "function" && !$("#gf-overlay").hidden) gfClose(false);
+  } else if (typeof gfClose === "function" && !$("#gf-overlay").hidden) gfClose(false);
+  if (route.name === "search" && route.subsection === "card" && route.id) openCardByName(route.id);
+  else if (!document.getElementById("overlay")?.hidden && typeof closeModal === "function") closeModal();
+}
+
+window.addEventListener("popstate", appRestoreRoute);
+
+function showTab(name, {fromHistory = false} = {}) {
+  if (!fromHistory) {
+    const deckId = name === "builder" && typeof bdDeck !== "undefined" ? bdDeck?.id : null;
+    appSetRoute(name, "deck", deckId);
+  }
+  $$(".tab").forEach((t) => {
+    const active = t.dataset.tab === name;
+    t.classList.toggle("active", active);
+    if (active) t.setAttribute("aria-current", "page");
+    else t.removeAttribute("aria-current");
+  });
   tabsShowActive();
   $$(".panel").forEach((p) => p.classList.toggle("active", p.id === "panel-" + name));
   store.set("tab", name);
@@ -287,8 +327,9 @@ function showTab(name) {
   // поправить в «Версиях» -- плюсом и минусом прямо в матрице.
   if (name === "builder" && typeof bdLoadDecks === "function") {
     bdLoadDecks();
-    if (typeof bdDeck !== "undefined" && bdDeck && typeof bdOpen === "function") {
-      bdOpen(bdDeck.id);
+    if ((!fromHistory || appRoute()?.subsection !== "deck") &&
+        typeof bdDeck !== "undefined" && bdDeck && typeof bdOpen === "function") {
+      bdOpen(bdDeck.id, false);
     }
   }
   if (name === "collection" && typeof holdLoad === "function") holdLoad();
@@ -635,6 +676,7 @@ function ownedChip(card) {
    останется от прежней -- это честнее, чем прыгать по списку, которого
    человек уже не видит. */
 function openCardFromSearch(card) {
+  appSetRoute("search", "card", card.name);
   const at = lastCards.indexOf(card);
   openCard(card, {
     total: lastCards.length,
@@ -1143,11 +1185,21 @@ $("#deck-url-form").addEventListener("submit", (ev) => {
   if (!url) return toast("Вставьте ссылку", true);
   importDeck({ url }, ev.target.querySelector("button"));
 });
-$("#deck-text-btn").addEventListener("click", (ev) => {
+$("#deck-text-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
   const text = $("#deck-text").value.trim();
   if (!text) return toast("Вставьте список", true);
-  importDeck({ text }, ev.target);
+  importDeck({ text }, $("#deck-text-btn"));
 });
+for (const mode of ["url", "text"]) {
+  $("#deck-mode-" + mode).addEventListener("click", () => {
+    for (const option of ["url", "text"]) {
+      $("#deck-mode-" + option).setAttribute("aria-pressed", String(mode === option));
+      $("#deck-" + option + "-form").hidden = mode !== option;
+    }
+    $("#deck-" + mode).focus();
+  });
+}
 $("#deck-to-hunt").addEventListener("click", deckToHunt);
 $("#deck-export").addEventListener("click", () => {
   if (!currentDeck) return;

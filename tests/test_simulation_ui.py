@@ -39,7 +39,7 @@ class TestSimulationUI(unittest.TestCase):
         self.assertIn("update.update_available", JS)
         self.assertIn("game_records", JS)
         self.assertIn("Причина завершения", JS)
-        self.assertIn("Полная последовательность действий", JS)
+        self.assertIn("data-gf-action-filter", JS)
         self.assertIn("Ключевые события", JS)
         self.assertIn("spell_cast", JS)
         self.assertIn("Диагностика по событиям", JS)

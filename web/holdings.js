@@ -608,6 +608,9 @@ function holdRenderCards() {
   // надо называть вслух, а не оставлять человеку сводить её самому.
   const all = holdData.cards || [];
   const mine = all.filter((c) => c.owned > 0).length;
+  const empty = !mine && holdOnly === "mine"
+    ? '<p class="meta">В коллекции пока нет карт. Добавьте список во вкладке «Список текстом» или отсканируйте карты.</p>'
+    : '<p class="meta">Ничего не подходит под фильтр.</p>';
   const strangers = all.length - mine;
   const scope = holdOnly === "mine" ? "из " + mine + " на руках"
     : holdOnly === "all" ? "из " + all.length + " в таблице"
@@ -633,8 +636,7 @@ function holdRenderCards() {
   if (holdView === "tiles") {
     $("#coll-list").innerHTML =
       '<div class="holdcards">' + shown.map(holdTile).join("") + "</div>" +
-      (shown.length ? "" :
-        '<p class="meta">Ничего не подходит под фильтр.</p>') + more;
+      (shown.length ? "" : empty) + more;
     return;
   }
 
@@ -663,9 +665,7 @@ function holdRenderCards() {
         (c.price ? '<span class="rubprice">' + rub(c.price) + "</span>" : "") +
         "</span>" +
     "</div>";
-  }).join("") ||
-    '<p class="meta">Ничего не подходит под фильтр. Если коллекция пуста — ' +
-    "вкладка «Список текстом», или отсканируйте карты камерой.</p>") + more;
+  }).join("") || empty) + more;
 }
 
 /* -------------------------------------------------------------- по колодам */
@@ -728,8 +728,9 @@ function holdRenderConflicts() {
             esc(d.deck) + " <b>" + d.quantity + "</b></span>").join("") +
           "</div>" +
         "</div>").join("")
-    : '<p class="good">Несоответствий нет: собранные колоды укладываются в ' +
-      "коллекцию.</p>";
+    : (holdData.decks || []).some((deck) => deck.assembled)
+      ? '<p class="good">Несоответствий нет: собранные колоды укладываются в коллекцию.</p>'
+      : '<p class="meta">Пока ни одна колода не отмечена как собранная.</p>';
 }
 
 /* ------------------------------------------------------------- управление */

@@ -46,7 +46,7 @@ function favCardRow(card, folderId) {
       '<div class="sub">' + sub + "</div>" +
       (card.note ? '<div class="note">' + esc(card.note) + "</div>" : "") +
     "</div>" +
-    '<div class="qty"><input type="number" min="1" value="' + (card.quantity || 1) +
+    '<div class="qty"><input type="number" aria-label="Количество копий" min="1" value="' + (card.quantity || 1) +
       '" data-qty="' + esc(card.id) + '"></div>' +
     '<div class="acts">' +
       favTarget(card) +
@@ -85,7 +85,7 @@ function favTarget(card) {
     mark = '<span class="meta">' + rub.toLocaleString("ru") + " ₽</span>";
   }
   return '<span class="favgoal' + (target > 0 && rub != null && rub <= target ? " hit" : "") + '">' +
-    '<input type="number" min="0" step="10" class="tinynum" placeholder="готов за, ₽"' +
+    '<input type="number" aria-label="Целевая цена за карту, ₽" min="0" step="10" class="tinynum" placeholder="готов за, ₽"' +
     ' value="' + (target > 0 ? target : "") + '" data-target="' + esc(card.id) + '">' +
     mark + "</span>";
 }
@@ -272,7 +272,11 @@ $("#fav-to-hunt").addEventListener("click", async () => {
   if (!folder || !folder.cards.length) return toast("Папка пуста", true);
   try {
     const r = await api("/api/favourites/folders/" + folder.id + "/wants");
-    huntTake(r.wants, "Добавлено из папки «" + folder.name + "».");
+    const already = new Set(parseWants($("#hunt-wants").value).map((w) => w.name.toLowerCase()));
+    const skipped = r.wants.filter((want) => already.has(want.name.toLowerCase()));
+    if (skipped.length && !window.confirm("В Охоте уже есть " + skipped.length +
+      " позиций из этой папки. Их количества сохранятся. Добавить остальные?")) return;
+    huntTake(r.wants, "Перенос из папки «" + folder.name + "».");
     showTab("hunt");
     toast("В охоту: " + r.wants.length + " позиций");
   } catch (e) {

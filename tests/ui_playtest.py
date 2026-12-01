@@ -213,13 +213,19 @@ with sync_playwright() as pw:
     page.evaluate("""() => document.querySelector('[data-act="mulligan"]').click()""")
     check("отмена восстановила счётчик муллигана",
           page.evaluate("() => ptState.hand_size") == 6)
+    chosen = page.evaluate("() => ptState.zones.hand[0].uid")
+    page.locator('.pthand [data-pt-pick="%s"]' % chosen).click()
+    page.locator('[data-act="keep"]').click()
+    check("выбранная карта лежит внизу, оставлено шесть",
+          page.evaluate("(uid) => ptState.zones.library.at(-1).uid === uid && "
+                        "ptState.zones.hand.length === 6 && !ptState.choosingHand", chosen))
 
     top = page.evaluate("() => ptState.zones.library[0].uid")
-    page.locator("[data-pt-top]").drag_to(page.locator(".pthand"))
+    page.locator("[data-pt-top]").drag_to(page.locator(".pthand"), target_position={"x": 20, "y": 25})
     check("перетаскивание верхней карты закрытой стопки",
-          page.evaluate("(uid) => ptState.zones.hand.at(-1).uid === uid", top))
+          page.evaluate("(uid) => ptFind(uid).zone === 'hand'", top))
     dragged = page.locator('.ptcard[data-uid="%s"]' % top)
-    dragged.drag_to(page.locator(".ptfield"))
+    dragged.drag_to(page.locator(".ptfield"), target_position={"x": 90, "y": 35})
     check("перетаскивание из руки на поле",
           page.evaluate("(uid) => ptFind(uid).zone === 'field'", top))
     dragged.drag_to(page.locator('[data-pile="grave"]'))
@@ -233,6 +239,40 @@ with sync_playwright() as pw:
     page.evaluate("() => ptClose()")
     page.evaluate("(deckId) => ptOpen(deckId)", deck_id)
     check("повторное открытие сохраняет состояние", page.evaluate(COUNTS) == after_drag)
+
+    hand_ids = page.evaluate("() => ptState.zones.hand.slice(0, 2).map(c => c.uid)")
+    for uid in hand_ids:
+        page.locator('.pthand [data-pt-pick="%s"]' % uid).click()
+    page.locator("[data-pt-destination]").select_option("exile")
+    page.locator('[data-act="move-selected"]').click()
+    check("группа перемещается целиком и в порядке выбора",
+          page.evaluate("(ids) => ids.every((id,i) => ptState.zones.exile[i].uid === id)", hand_ids))
+    page.locator('[data-act="undo"]').click()
+    check("одна отмена возвращает обе карты",
+          page.evaluate("(ids) => ids.every(id => ptFind(id).zone === 'hand')", hand_ids))
+    page.locator('[data-open-pile="library"]').click()
+    page.locator("[data-pt-pile-mode]").select_option("peek")
+    page.locator("[data-pt-peek]").fill("2")
+    check("просмотр верха не раскрывает остальную библиотеку",
+          page.locator(".ptlook .ptcard").count() == 2)
+    page.locator("[data-closelook]").click()
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+    page.locator("[data-pt-top]").scroll_into_view_if_needed()
+    source = page.locator("[data-pt-top]").bounding_box()
+    dest = page.locator('[data-pile="grave"] .ptpilehead').bounding_box()
+    top = page.evaluate("() => ptState.zones.library[0].uid")
+    source_point = {"x": source["x"] + source["width"] / 2,
+                    "y": source["y"] + source["height"] / 2}
+    dest_point = {"x": dest["x"] + dest["width"] / 2,
+                  "y": dest["y"] + dest["height"] / 2}
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [source_point]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [dest_point]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    check("сенсорный жест переносит верхнюю карту в кладбище",
+          page.evaluate("(uid) => ptFind(uid).zone === 'grave'", top))
 
     print()
     print("=== уборка ===")

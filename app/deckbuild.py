@@ -56,6 +56,8 @@ def enrich(
         card = db.by_name(row["name"])
         row["card"] = (
             {
+                "id": card.get("id"),
+                "layout": card.get("layout"),
                 "oracle_id": card.get("oracle_id"),
                 "name": card.get("name"),
                 "ru_name": card.get("ru_name"),

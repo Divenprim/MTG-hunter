@@ -306,7 +306,7 @@ const PROFILE_KEY = "huntProfiles";
 const FILTER_FIELDS = [
   "f-condition", "f-maxprice", "f-refs", "f-cities", "f-strategy", "f-sellerfee",
   "f-shops",
-  "f-users", "f-collection", "f-needlang", "f-needcond", "f-skip-ordered",
+  "f-users", "f-collection", "f-needlang", "f-needcond", "f-skip-ordered", "f-no-basics",
 ];
 
 function profileList() {
@@ -401,10 +401,10 @@ async function showWhatsNew() {
         '<span style="flex:1"></span>' +
         '<button type="button" class="ghost tiny" id="whatsnew-close">Понятно</button>' +
       "</div>" +
-      r.entries.map((e) =>
+      '<details><summary>Посмотреть изменения</summary>' + r.entries.map((e) =>
         (r.entries.length > 1 ? "<b>" + esc(e.version) + " · " + esc(e.title) + "</b>" : "") +
         "<ul>" + e.lines.map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul>"
-      ).join("");
+      ).join("") + '</details>';
     box.hidden = false;
     $("#whatsnew-close").addEventListener("click", () => {
       store.set(SEEN_KEY, r.version);

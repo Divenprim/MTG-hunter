@@ -45,6 +45,8 @@ def build_library(deck: dict[str, Any]) -> list[dict[str, Any]]:
             "image_normal": card.get("image_normal"),
             "mana_cost": card.get("mana_cost"),
             "type_line": card.get("type_line"),
+            **({"card_id": card["id"]} if card.get("id") and
+               card.get("layout") in {"modal_dfc", "transform", "reversible_card"} else {}),
         }
         library.extend([dict(entry) for _ in range(int(row.get("quantity") or 1))])
     return library
