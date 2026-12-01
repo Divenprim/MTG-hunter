@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import ipaddress
 import json
 import os
 import secrets
@@ -39,6 +40,7 @@ from . import (
 from .cards import DB_PATH, CardDB, database_is_complete, normalize_name
 from .storage import load_json, save_json
 from .decks import DeckError, DeckStore
+from .forge_install import ForgeInstaller
 from .deckimport import DeckList, ImportError_, import_from_url, parse_text
 from .hunt import (
     SELLER_FEE_DEFAULT, Candidate, Filters, Hunter, Want, build_plan,
@@ -65,7 +67,8 @@ COLLECTION_PATH = os.path.join(DATA_DIR, "collection.json")
 # настройки прямо в рабочую копию.
 SETTINGS_PATH = os.path.join(storage.data_dir(), "settings.json")
 
-app = FastAPI(title="MTG Hunter", version="1.41.0")
+app = FastAPI(title="MTG Hunter", version="1.41.1")
+_forge_installer = ForgeInstaller(ROOT, lambda: simulation_manager().get("forge").capabilities())
 
 _db: CardDB | None = None
 _sets: SetIndex | None = None
@@ -1894,6 +1897,39 @@ def simulation_forge_check_update() -> Any:
         return {"update": update, "engine": engine}
     except Exception as exc:  # Network failure is user-readable, not a server crash.
         return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+def _forge_install_local(request: Request) -> bool:
+    def loopback(value: str | None) -> bool:
+        if not value:
+            return False
+        try:
+            return ipaddress.ip_address(value).is_loopback
+        except ValueError:
+            return False
+
+    return bool(request.client and loopback(request.client.host) and (
+        request.url.hostname == "localhost" or loopback(request.url.hostname)
+    ))
+
+
+@app.get("/api/simulation/forge/install")
+def simulation_forge_install_status(request: Request) -> dict[str, Any]:
+    if not _forge_install_local(request):
+        return {"supported": False, "reason": "Откройте MTG Hunter через localhost на компьютере с программой."}
+    if not _forge_installer.supported():
+        return {"supported": False, "reason": "Установка из окна доступна в Windows с комплектным установщиком."}
+    return {"supported": True, **_forge_installer.status()}
+
+
+@app.post("/api/simulation/forge/install", status_code=202)
+def simulation_forge_install_start(request: Request) -> dict[str, Any]:
+    if (not _forge_install_local(request) or
+            request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}"):
+        raise HTTPException(status_code=403, detail="Запустите установку из локального окна MTG Hunter.")
+    if not _forge_installer.supported():
+        raise HTTPException(status_code=409, detail="Комплектный установщик Forge недоступен.")
+    return {"supported": True, **_forge_installer.start()}
 
 
 @app.get("/api/decks/{deck_id}/simulations/preflight")

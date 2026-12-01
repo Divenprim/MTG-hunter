@@ -22,6 +22,18 @@ let gfRunId = null;
 let gfPollTimer = null;
 let gfPreflightToken = 0;
 let gfReturnFocus = null;
+let gfInstallState = null;
+let gfInstallTimer = null;
+const GF_INSTALL_API = "/api/simulation/forge/install";
+const GF_INSTALL_STEPS = {
+  starting: "Подготовка установки…",
+  java: "Скачивается Java…",
+  forge: "Скачивается Forge…",
+  verify: "Проверяются загруженные файлы…",
+  extract: "Распаковываются Forge и Java…",
+  build: "Собирается компонент для связи с Forge…",
+  activate: "Устанавливается пакет и проверяется запуск…",
+};
 
 function openGoldfish(deck) {
   if ($("#gf-overlay").hidden) gfReturnFocus = document.activeElement;
@@ -43,6 +55,10 @@ function openGoldfish(deck) {
   $("#gf-overlay").hidden = false;
   $("#gf-close").focus();
   gfLoadEngines();
+  clearTimeout(gfInstallTimer);
+  gfInstallState = null;
+  gfRenderInstaller();
+  gfReadInstallState();
   gfLoadHistory();
 }
 
@@ -54,6 +70,7 @@ function gfFollowDeck() {
 }
 
 function gfClose(track = true) {
+  clearTimeout(gfInstallTimer);
   if (gfPollTimer) clearTimeout(gfPollTimer);
   gfPollTimer = null;
   gfRunId = null;
@@ -163,10 +180,7 @@ function gfRenderModeGuide() {
   const setup = forge && !forge.available
     ? '<div class="gf-setup"><b>' + esc(forge.pack_present
         ? "Файлы Forge найдены, запуск недоступен."
-        : "Forge не установлен.") + '</b> ' + esc(forge.reason) +
-      ' Откройте PowerShell в папке MTG Hunter и выполните <code>powershell -ExecutionPolicy Bypass -File "engines\\forge\\install.ps1"' +
-      (forge.pack_present ? " -Force" : "") +
-      '</code>. Пакет содержит Java. После установки нажмите «Проверить Forge».</div>'
+        : "Forge не установлен.") + '</b> ' + esc(forge.reason) + '</div>'
     : "";
   $("#gf-mode-guide").innerHTML = '<div class="gf-mode-card heuristic"><b>Быстрая проверка рук — без правил Magic</b>' +
     '<span>Режим только тасует колоду и считает земли и манакосты. Он не понимает Lotus Field, ' +
@@ -305,18 +319,73 @@ function gfRenderEngines(preferred) {
   gfConfigureGames();
   gfEngineInfo();
   gfRenderModeGuide();
+  gfRenderInstaller();
   gfLoadPreflight();
 }
 
-async function gfLoadEngines() {
+async function gfLoadEngines(preferred) {
   try {
     const response = await api("/api/simulation/engines");
     gfEngines = response.engines || [];
-    gfRenderEngines();
+    gfRenderEngines(preferred);
   } catch (error) {
     $("#gf-engine-info").textContent = "Не удалось получить список движков";
   }
 }
+
+function gfRenderInstaller() {
+  const forge = gfEngines.find((engine) => engine.id === "forge");
+  const panel = $("#gf-install-panel");
+  const button = $("#gf-install-forge");
+  const status = $("#gf-install-status");
+  const details = $("#gf-install-details");
+  const state = gfInstallState;
+  panel.hidden = !forge || !state || (forge.available && state.status !== "done");
+  if (panel.hidden) return;
+  const running = state.status === "running";
+  button.hidden = !state.supported || forge.available || state.status === "done";
+  button.disabled = running;
+  button.textContent = running ? "Установка Forge…" :
+    (forge.pack_present ? "Восстановить Forge" : "Установить Forge");
+  status.textContent = state.reason || (running ? GF_INSTALL_STEPS[state.step] :
+    state.status === "done" ? "Forge готов. Можно запускать партии." :
+    state.status === "failed" ? state.message :
+    "Forge и Java займут около 500 МБ загрузки.");
+  details.hidden = !state.detail;
+  details.querySelector("pre").textContent = state.detail || "";
+}
+
+async function gfReadInstallState() {
+  try {
+    const wasRunning = gfInstallState?.status === "running";
+    gfInstallState = await api(GF_INSTALL_API);
+    if (wasRunning && gfInstallState.status === "done") await gfLoadEngines("forge");
+    gfRenderInstaller();
+  } catch (error) {
+    if (gfInstallState?.status !== "running") {
+      gfInstallState = {supported: false, reason: error.message};
+      gfRenderInstaller();
+    }
+  }
+  if (gfInstallState?.status === "running" && !$("#gf-overlay").hidden) {
+    clearTimeout(gfInstallTimer);
+    gfInstallTimer = setTimeout(gfReadInstallState, 1200);
+  }
+}
+
+$("#gf-install-forge").addEventListener("click", async () => {
+  clearTimeout(gfInstallTimer);
+  gfInstallState = {supported: true, status: "running", step: "starting"};
+  gfRenderInstaller();
+  try {
+    gfInstallState = await post(GF_INSTALL_API, {});
+    if (gfInstallState.status === "done") await gfLoadEngines("forge");
+    else gfInstallTimer = setTimeout(gfReadInstallState, 1200);
+  } catch (error) {
+    gfInstallState = {supported: true, status: "failed", message: error.message};
+  }
+  gfRenderInstaller();
+});
 
 $("#gf-engine").addEventListener("change", () => {
   gfConfigureGames();
