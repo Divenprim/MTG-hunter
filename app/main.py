@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from . import collection as collection_store
 from . import combos as combo_store
 from . import (
-    archidekt, artscan, carddetect, cooccur, deckbuild, deckshape, favourites,
+    archidekt, artscan, banlists, carddetect, cooccur, deckbuild, deckshape, favourites,
     forge_update,
     family as family_store, formats, holdings, landsets, manabase,
     pricemoves, pricewatch,
@@ -67,8 +67,9 @@ COLLECTION_PATH = os.path.join(DATA_DIR, "collection.json")
 # настройки прямо в рабочую копию.
 SETTINGS_PATH = os.path.join(storage.data_dir(), "settings.json")
 
-app = FastAPI(title="MTG Hunter", version="1.41.1")
+app = FastAPI(title="MTG Hunter", version="1.42.0")
 _forge_installer = ForgeInstaller(ROOT, lambda: simulation_manager().get("forge").capabilities())
+_banlists = banlists.BanLists()
 
 _db: CardDB | None = None
 _sets: SetIndex | None = None
@@ -1041,6 +1042,20 @@ def formats_list() -> dict[str, Any]:
     except (TypeError, ValueError):
         keys = []
     return {"formats": keys}
+
+
+@app.get("/api/formats/banlist")
+def formats_banlist(format: str = "pauper") -> dict[str, Any]:
+    keys = formats_list()["formats"]
+    if format not in keys:
+        raise HTTPException(status_code=404, detail="Неизвестный формат")
+    answer = _banlists.get(storage.data_dir(), keys, format)
+    if answer["cards"] is None:
+        answer["cards"] = banlists.offline_rows(db().conn, format)
+        answer["source"] = "local"
+    else:
+        answer["source"] = "scryfall"
+    return {**answer, "format": format, "formats": keys, "official_url": banlists.OFFICIAL_URL}
 
 
 @app.get("/api/printings/{oracle_id}")

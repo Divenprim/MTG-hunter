@@ -181,6 +181,13 @@
    filter panel and the action rows. Keep this rule above everything else. */
 [hidden] { display: none !important; }
 
+.ban-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; }
+.ban-card { min-width: 0; display: flex; flex-direction: column; gap: .4rem; text-align: left; }
+.ban-card img { width: 100%; aspect-ratio: 488 / 680; object-fit: contain; border-radius: 5%; }
+.ban-card span { overflow-wrap: anywhere; }
+.gf-combo-line ol { padding-left: 1.4rem; }
+.gf-combo-line li + li { margin-top: .25rem; }
+
 #panel-deck [aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
 
 body {

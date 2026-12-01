@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .diagnostics import diagnose_game_records
+from .diagnostics import DIAGNOSTICS_SCHEMA, diagnose_game_records
 
 
 def simulation_result(run: dict[str, Any]) -> dict[str, Any]:
@@ -46,6 +46,8 @@ def game_records(run: dict[str, Any]) -> list[dict[str, Any]]:
             "outcome": outcome,
             "turn": turn,
             "end_reason": str(raw.get("end_reason") or "") or None,
+            **{key: raw[key] for key in ("candidate_loss_reason", "opponent_loss_reason")
+               if isinstance(raw.get(key), str) and raw[key].strip()},
             "replay": raw.get("replay") if isinstance(raw.get("replay"), dict) else None,
             "trace_available": bool(raw.get("trace_available", False)),
             "trace_schema": str(raw.get("trace_schema") or "") or None,
@@ -162,6 +164,6 @@ def diagnostics(run: dict[str, Any]) -> dict[str, Any]:
     """Return stored diagnostics or deterministically rebuild them from events."""
     simulation = simulation_result(run)
     found = simulation.get("diagnostics")
-    if isinstance(found, dict) and found.get("schema") == "mtgh-diagnostics-v2":
+    if isinstance(found, dict) and found.get("schema") == DIAGNOSTICS_SCHEMA:
         return found
-    return diagnose_game_records(simulation.get("game_records"))
+    return diagnose_game_records(simulation.get("game_records"), (run.get("deck_snapshot") or {}).get("cards"))

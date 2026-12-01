@@ -337,6 +337,7 @@ function showTab(name, {fromHistory = false} = {}) {
   // пустого экрана. Заново магазин не спрашиваем.
   if (name === "hunt" && typeof offerLastHunt === "function") offerLastHunt();
   if (name === "family" && typeof famLoad === "function") famLoad(famName);
+  if (name === "banlists") banLoad();
   if (name === "scan") {
     if (typeof scanRefreshStatus === "function") scanRefreshStatus();
     // Колоду могли завести только что -- список для «складывать в колоду»

@@ -144,7 +144,7 @@ class TestForgeEngine(unittest.TestCase):
 
     def test_capabilities_name_the_current_bridge_and_event_traces(self):
         got = ForgeEngine(runner=lambda _request: {}).capabilities()
-        self.assertEqual(got["version"], "bridge-3")
+        self.assertEqual(got["version"], "bridge-4")
         self.assertIn("event_traces", got["features"])
         self.assertIn("рассуждения AI", " ".join(got["limits"]))
 

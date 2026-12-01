@@ -172,8 +172,8 @@ function gfRenderModeGuide() {
   if (selected && selected.rules_engine) {
     $("#gf-run").textContent = "Сыграть партии в Forge";
     $("#gf-mode-guide").innerHTML = '<div class="gf-mode-card rules"><b>Реальные партии по правилам</b>' +
-      '<span>Forge разыгрывает карты, триггеры и стек против контрольной колоды. Это проверка того, ' +
-      'запускается ли план вашей колоды — не прогноз винрейта в турнире.</span></div>';
+      '<span>Forge применяет правила Magic, а решения принимает его штатный AI. ' +
+      'Для комбо-колод сверяйте этапы линии и журнал партии: AI часто выбирает другой план.</span></div>';
     return;
   }
   $("#gf-run").textContent = "Проверить стартовые руки";
@@ -291,7 +291,7 @@ async function gfOpenSavedRun(runId, track = true) {
     const response = await api("/api/simulation-history/" + encodeURIComponent(runId));
     const run = response.run || {};
     if (!run.result) throw new Error("У сохранённого прогона нет результата");
-    if (run.engine === "forge" && run.result.simulation?.diagnostics?.schema !== "mtgh-diagnostics-v2") {
+    if (run.engine === "forge" && run.result.simulation?.diagnostics?.schema !== "mtgh-diagnostics-v3") {
       const read = await api("/api/experiments/" + encodeURIComponent(run.id) + "/diagnostics");
       if (run.result.simulation) run.result.simulation.diagnostics = read.diagnostics;
     }
@@ -562,14 +562,20 @@ function gfJournalRows(records, seed) {
         '<label>События <select data-gf-action-filter><option value="">Все</option>' +
         '<option value="candidate">Моя колода</option><option value="spell">Заклинания</option>' +
         '<option value="land">Земли и поворот</option><option value="zone">Перемещения</option>' +
+        '<option value="poison">Жетоны яда</option>' +
         '<option value="finish">Конец игры</option></select></label>' +
         '<label>Карта <input type="search" data-gf-action-card></label><div data-gf-action-list></div>' +
         (game.trace_truncated ? '<p class="meta">Журнал обрезан движком.</p>' : '') + '</details>'
       : '<span class="meta">—</span>';
+    const lossReasons = {
+      Milled: "Пустая библиотека", Poisoned: "Яд", LifeReachedZero: "Жизни закончились",
+      CommanderDamage: "Урон командира", SpellEffect: "Эффект карты", Conceded: "Сдача",
+    };
+    const reason = game.candidate_loss_reason || game.opponent_loss_reason || game.end_reason;
     return '<tr class="' + esc(outcome) + '"><td>' + esc(game.index || start + position + 1) +
       '</td><td><b>' + esc(labels[outcome] || labels.unknown) + '</b></td><td>' +
       esc(game.turn == null ? "—" : game.turn) + '</td><td>' +
-      esc(game.end_reason || "—") + '</td><td><code>' +
+      esc(lossReasons[reason] || reason || "—") + '</td><td><code>' +
       esc(replay.seed ?? seed ?? "—") + '</code></td><td>' + actionPreview + '</td></tr>';
   }).join("");
   return '<div class="gf-table-wrap"><table><thead><tr><th>№</th><th>Итог</th>' +
@@ -601,6 +607,8 @@ function gfJournalActions(actions, filter, card = "") {
       " получает " + action.amount + " урона от " + (action.source || "—");
     if (action.type === "life_changed") return (action.player || "Игрок") +
       ": жизни " + action.from + " → " + action.to;
+    if (action.type === "poison_changed") return (action.player || "Игрок") +
+      ": яд " + action.from + " → " + action.to;
     if (action.type === "game_finished") return "Игра завершена · победитель " + (action.winner || "—");
     return player + [action.type, action.card, action.description].filter(Boolean).join(" · ");
   };
@@ -609,6 +617,7 @@ function gfJournalActions(actions, filter, card = "") {
     spell: (e) => /^(spell|ability)_/.test(e.type),
     land: (e) => /^(land_played|card_tapped|card_untapped)$/.test(e.type),
     zone: (e) => e.type === "zone_changed",
+    poison: (e) => e.type === "poison_changed",
     finish: (e) => e.type === "game_finished",
   };
   const selected = actions.filter((event) => (!predicates[filter] || predicates[filter](event)) &&
@@ -744,6 +753,19 @@ function gfRenderDiagnostics(diagnostics) {
   const finishers = (diagnostics.winning_finishers || []).map((item) =>
     '<li><b>' + esc(item.card) + '</b><span>' + esc(item.wins) + ' побед</span></li>'
   ).join("");
+  const lines = (diagnostics.combo_lines || []).map((line) => {
+    const stages = line.stages.map((stage) => '<li>' + esc(stage.label) + ' — ' +
+      (stage.total ? esc(stage.games) + ' из ' + esc(stage.total) : "нет данных") +
+      (stage.unknown ? ' · без данных: ' + esc(stage.unknown) : '') + '</li>').join("");
+    const maxPoison = line.games.map((game) => game.max_poison).filter(Number.isFinite);
+    const extra = line.id === "poison" && maxPoison.length ?
+      ' · максимум яда у соперника: ' + Math.max(...maxPoison) :
+      line.id === "spy" ? ' · партий, где Spy выбрал соперника: ' +
+      line.games.filter((game) => game.targeted_opponent).length : '';
+    return '<section class="gf-combo-line"><h5>' + esc(line.title) + '</h5><ol>' + stages +
+      '</ol><p class="meta">Подтверждённые победы без завершения линии: ' +
+      esc(line.other_wins) + esc(extra) + '.</p></section>';
+  }).join("");
   return '<section class="gf-diagnostics"><div class="gf-diag-head"><div><span>Диагностика по событиям</span>' +
     '<h4>' + diagnostics.games_analyzed + ' разобранных партий</h4></div><em>' +
     (diagnostics.sample_sufficient ? "первичная выборка" : "данных пока мало") + '</em></div>' +
@@ -754,6 +776,7 @@ function gfRenderDiagnostics(diagnostics) {
     '</span></div><div><b>' +
     esc(metrics.median_first_spell_turn == null ? "—" : metrics.median_first_spell_turn) +
     '</b><span>медианный первый<br>розыгрыш</span></div></div>' +
+    (lines ? '<div class="gf-combo-lines">' + lines + '</div>' : "") +
     (findings ? '<ul class="gf-diag-findings">' + findings + '</ul>' : "") +
     '<div class="gf-diag-lists">' +
     (casts ? '<div><h5>Чаще всего разыгрывались</h5><ul>' + casts + '</ul></div>' : "") +
@@ -826,7 +849,7 @@ function gfRenderSimulation(simulation) {
       esc(result.seed == null ? "—" : result.seed) + '</div><div class="meta">соперник: ' +
       esc(result.opponent || "—") + " · режим " + esc(result.game_type || "—") + "</div></div></div>" +
     gfRenderWinCurve(turns) +
-    gfRenderDiagnostics(result.diagnostics?.schema === "mtgh-diagnostics-v2" ? result.diagnostics : null) +
+    gfRenderDiagnostics(result.diagnostics?.schema === "mtgh-diagnostics-v3" ? result.diagnostics : null) +
     gfRenderGameRecords(result) +
     '<div class="gf-next"><h4>Как читать результат</h4><ol>' +
       '<li><b>Победы</b> показывают, завершает ли колода свой план без нормального сопротивления.</li>' +

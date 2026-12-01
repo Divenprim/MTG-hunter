@@ -31,6 +31,7 @@
     <button class="tab active" data-tab="search">Поиск карт</button>
     <button class="tab" data-tab="builder">Билдер</button>
     <button class="tab" data-tab="deck">Импорт колоды</button>
+    <button class="tab" data-tab="banlists">Бан-листы</button>
     <button class="tab" data-tab="hunt">Охота</button>
     <button class="tab" data-tab="favourites">Избранное</button>
     <button class="tab" data-tab="collection">Коллекция</button>
@@ -452,6 +453,17 @@
 </section>
 
 <!-- ------------------------------------------------------------------ DECK -->
+<section class="panel" id="panel-banlists">
+  <h2>Бан-листы форматов</h2>
+  <div class="toolbar wrap">
+    <label>Формат <select id="ban-format"><option value="pauper">Pauper</option></select></label>
+    <label>Карта <input type="search" id="ban-search" placeholder="Название карты"></label>
+    <a href="https://magic.wizards.com/en/banned-restricted-list" target="_blank" rel="noopener noreferrer">Официальный список Wizards</a>
+  </div>
+  <p id="ban-status" class="meta" role="status"></p>
+  <div id="ban-cards"></div>
+</section>
+
 <section class="panel" id="panel-deck">
   <div class="row tight wrap" role="group" aria-label="Способ импорта">
     <button type="button" class="ghost" id="deck-mode-url" aria-pressed="true" aria-controls="deck-url-form">По ссылке</button>
@@ -1198,6 +1210,7 @@
 <script src="/static/ideas.js"></script>
 <script src="/static/combos.js"></script>
 <script src="/static/formats.js"></script>
+<script src="/static/banlists.js"></script>
 <script src="/static/scan.js"></script>
 <script src="/static/holdings.js"></script>
 <script src="/static/shopping.js"></script>

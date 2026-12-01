@@ -6,6 +6,10 @@ from collections import Counter
 from statistics import median
 from typing import Any
 
+from .combo_lines import analyze_lines
+
+DIAGNOSTICS_SCHEMA = "mtgh-diagnostics-v3"
+
 
 def _candidate(value: Any) -> bool:
     return "candidate" in str(value or "").casefold()
@@ -68,9 +72,10 @@ def _game_facts(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def diagnose_game_records(records: Any) -> dict[str, Any]:
+def diagnose_game_records(records: Any, deck: Any = None) -> dict[str, Any]:
     """Summarize only observable events and attach denominators to claims."""
-    rows = [_game_facts(row) for row in records or [] if isinstance(row, dict)]
+    raw_games = [row for row in records or [] if isinstance(row, dict)]
+    rows = [_game_facts(row) for row in raw_games]
     total = len(rows)
     with_trace = sum(row["has_trace"] for row in rows)
     opening_sizes = [len(row["opening_hand"]) for row in rows if row["opening_hand"]]
@@ -130,7 +135,7 @@ def diagnose_game_records(records: Any) -> dict[str, Any]:
         })
 
     return {
-        "schema": "mtgh-diagnostics-v2",
+        "schema": DIAGNOSTICS_SCHEMA,
         "games_analyzed": total,
         "games_with_event_trace": with_trace,
         "sample_sufficient": min(land_metric["total"], spell_metric["total"]) >= 5,
@@ -148,6 +153,7 @@ def diagnose_game_records(records: Any) -> dict[str, Any]:
             {"card": card, "wins": count} for card, count in finishers.most_common(8)
         ],
         "findings": findings,
+        "combo_lines": analyze_lines(raw_games, deck),
         "games": rows,
         "caveats": [
             "События показывают действия Forge, но не внутренние причины выбора AI.",

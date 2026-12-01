@@ -16,6 +16,16 @@ from typing import Any
 # Newest first. Only user-visible changes: a refactor is not news.
 NOTES: list[dict[str, Any]] = [
     {
+        "version": "1.42.0",
+        "title": "Бан-листы форматов и диагностика комбо",
+        "lines": [
+            "Вкладка «Бан-листы» показывает запрещённые карты с изображениями. "
+            "Она сама проверяет обновления Scryfall и сохраняет последний список.",
+            "Для Spy Combo и Poison Storm Forge показывает прохождение комбо, "
+            "победы другими способами и причины поражения.",
+        ],
+    },
+    {
         "version": "1.41.1",
         "title": "Forge устанавливается из окна проверки колоды",
         "lines": [

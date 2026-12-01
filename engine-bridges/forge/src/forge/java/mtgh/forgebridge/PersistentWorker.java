@@ -20,6 +20,7 @@ import forge.game.event.GameEventLandPlayed;
 import forge.game.event.GameEventMulligan;
 import forge.game.event.GameEventPlayerDamaged;
 import forge.game.event.GameEventPlayerLivesChanged;
+import forge.game.event.GameEventPlayerPoisoned;
 import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.event.GameEventSpellResolved;
 import forge.game.event.GameEventTurnBegan;
@@ -49,7 +50,7 @@ import java.util.regex.Pattern;
 /** Long-lived Forge process. Card data is initialized exactly once. */
 public final class PersistentWorker {
     private static final int PROTOCOL = 1;
-    private static final int BRIDGE_BUILD = 3;
+    private static final int BRIDGE_BUILD = 4;
     // The JSON-lines protocol is always UTF-8, independently of the Windows
     // console code page inherited by the JVM.
     private static final PrintStream WIRE = new PrintStream(
@@ -137,7 +138,7 @@ public final class PersistentWorker {
             result.put("average_win_turn", Main.average(run.winningTurns));
             result.put("end_reasons", run.endReasons);
             result.put("game_records", run.games);
-            result.put("trace_schema", "mtgh-forge-events-v1");
+            result.put("trace_schema", "mtgh-forge-events-v2");
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("protocol", PROTOCOL);
@@ -192,9 +193,16 @@ public final class PersistentWorker {
             record.put("turn", turn);
             record.put("end_reason", reason);
             record.put("trace_available", !trace.actions.isEmpty());
-            record.put("trace_schema", "mtgh-forge-events-v1");
+            record.put("trace_schema", "mtgh-forge-events-v2");
             record.put("actions", trace.actions);
             record.put("trace_truncated", trace.truncated);
+            for (var entry : outcome) {
+                var playerOutcome = entry.getValue().getOutcome();
+                if (playerOutcome == null || playerOutcome.lossState == null) continue;
+                String key = entry.getKey().equals(candidatePlayer)
+                        ? "candidate_loss_reason" : "opponent_loss_reason";
+                record.put(key, playerOutcome.lossState.name());
+            }
             record.put("replay", Map.of("seed", runSeed, "game_index", index + 1));
             result.games.add(record);
             send(Map.of(
@@ -357,6 +365,12 @@ public final class PersistentWorker {
                 row.put("player", playerName(value.player()));
                 row.put("from", value.oldLives());
                 row.put("to", value.newLives());
+            } else if (event instanceof GameEventPlayerPoisoned value) {
+                row.put("type", "poison_changed");
+                row.put("player", playerName(value.receiver()));
+                row.put("source_player", playerName(value.source()));
+                row.put("from", value.oldValue());
+                row.put("to", value.oldValue() + value.amount());
             } else if (event instanceof GameEventGameOutcome value) {
                 row.put("type", "game_finished");
                 row.put("turn", value.lastTurnNumber());

@@ -33,7 +33,7 @@ PORTABLE_JAVA = ROOT / "engines" / "forge" / "runtime" / "bin" / (
     "java.exe" if os.name == "nt" else "java"
 )
 BRIDGE_PROTOCOL = 1
-BRIDGE_BUILD = 3
+BRIDGE_BUILD = 4
 MIN_JAVA = 17
 
 
@@ -267,7 +267,7 @@ class _ForgeWorker:
 class ForgeEngine(SimulationEngine):
     engine_id = "forge"
     title = "Forge rules engine"
-    version = "bridge-3"
+    version = "bridge-4"
 
     def __init__(
         self,
@@ -544,7 +544,7 @@ class ForgeEngine(SimulationEngine):
         result = response.get("result")
         if not isinstance(result, dict):
             return {"error": "Forge Bridge не вернул результат симуляции"}
-        result["diagnostics"] = diagnose_game_records(result.get("game_records"))
+        result["diagnostics"] = diagnose_game_records(result.get("game_records"), deck.get("cards"))
         return {
             "engine": self.engine_id,
             "engine_title": self.title,
