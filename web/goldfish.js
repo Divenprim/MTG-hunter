@@ -139,7 +139,7 @@ function gfEngineInfo() {
   const update = engine.update || {};
   const updateText = update.update_available
     ? " · доступен Forge " + update.latest_version
-    : (update.checked_at ? " · Forge актуален" : "");
+    : (update.installed && update.checked_at ? " · Forge актуален" : "");
   const detail = engine.available
     ? ((engine.rules_engine ? "Полный rules engine" : "Быстрая эвристика") +
       " · версия " + (engine.version || "—") +
@@ -161,8 +161,12 @@ function gfRenderModeGuide() {
   }
   $("#gf-run").textContent = "Проверить стартовые руки";
   const setup = forge && !forge.available
-    ? '<div class="gf-setup"><b>Forge не установлен.</b> Для настоящих партий один раз запустите ' +
-      '<code>engines\\forge\\install.ps1</code>. Пакет ставится внутрь MTG Hunter и приносит свою Java.</div>'
+    ? '<div class="gf-setup"><b>' + esc(forge.pack_present
+        ? "Файлы Forge найдены, запуск недоступен."
+        : "Forge не установлен.") + '</b> ' + esc(forge.reason) +
+      ' Откройте PowerShell в папке MTG Hunter и выполните <code>powershell -ExecutionPolicy Bypass -File "engines\\forge\\install.ps1"' +
+      (forge.pack_present ? " -Force" : "") +
+      '</code>. Пакет содержит Java. После установки нажмите «Проверить Forge».</div>'
     : "";
   $("#gf-mode-guide").innerHTML = '<div class="gf-mode-card heuristic"><b>Быстрая проверка рук — без правил Magic</b>' +
     '<span>Режим только тасует колоду и считает земли и манакосты. Он не понимает Lotus Field, ' +
@@ -287,22 +291,28 @@ async function gfOpenSavedRun(runId, track = true) {
   }
 }
 
+function gfRenderEngines(preferred) {
+  const picker = $("#gf-engine");
+  picker.innerHTML = gfEngines.map((engine) =>
+    '<option value="' + esc(engine.id) + '"' +
+    (engine.available ? "" : " disabled") + ">" +
+    esc(engine.title || engine.id) + (engine.available ? "" : " — " + esc(engine.reason || "недоступен")) +
+    "</option>"
+  ).join("");
+  const active = gfEngines.find((engine) => engine.id === preferred && engine.available) ||
+    gfEngines.find((engine) => engine.available);
+  if (active) picker.value = active.id;
+  gfConfigureGames();
+  gfEngineInfo();
+  gfRenderModeGuide();
+  gfLoadPreflight();
+}
+
 async function gfLoadEngines() {
   try {
     const response = await api("/api/simulation/engines");
     gfEngines = response.engines || [];
-    $("#gf-engine").innerHTML = gfEngines.map((engine) =>
-      '<option value="' + esc(engine.id) + '"' +
-      (engine.available ? "" : " disabled") + ">" +
-      esc(engine.title || engine.id) + (engine.available ? "" : " — не установлен") +
-      "</option>"
-    ).join("");
-    const first = gfEngines.find((engine) => engine.available);
-    if (first) $("#gf-engine").value = first.id;
-    gfConfigureGames();
-    gfEngineInfo();
-    gfRenderModeGuide();
-    gfLoadPreflight();
+    gfRenderEngines();
   } catch (error) {
     $("#gf-engine-info").textContent = "Не удалось получить список движков";
   }
@@ -316,19 +326,27 @@ $("#gf-engine").addEventListener("change", () => {
 });
 
 $("#gf-check-update").addEventListener("click", async (event) => {
-  event.currentTarget.disabled = true;
+  const button = event.currentTarget;
+  button.disabled = true;
   try {
     const response = await api("/api/simulation/forge/check-update", {method: "POST"});
-    const engine = gfEngines.find((item) => item.id === "forge");
-    if (engine) engine.update = response.update;
-    gfEngineInfo();
-    toast(response.update.update_available
-      ? "Доступен Forge " + response.update.latest_version
-      : "Установлена актуальная версия Forge");
+    const forge = response.engine;
+    const previous = gfEngines.find((item) => item.id === "forge");
+    gfEngines = previous ? gfEngines.map((item) => item.id === "forge" ? forge : item) : [...gfEngines, forge];
+    gfRenderEngines(forge.available && !previous?.available ? "forge" : $("#gf-engine").value);
+    if (!forge.available) {
+      toast(forge.reason || "Forge недоступен", true);
+    } else if (response.update.update_available) {
+      toast("Доступен Forge " + response.update.latest_version);
+    } else if (response.update.installed) {
+      toast("Forge " + response.update.current_version + " готов к запуску. Обновлений нет.");
+    } else {
+      toast("Forge готов к запуску. Версию установленного пакета определить не удалось.");
+    }
   } catch (error) {
     toast("Не удалось проверить Forge: " + error.message, true);
   } finally {
-    event.currentTarget.disabled = false;
+    button.disabled = false;
   }
 });
 

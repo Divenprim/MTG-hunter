@@ -62,11 +62,7 @@ function modalStep(delta) {
   // полусотни карт раздражает сильнее, чем проскочить начало.
   const total = modalStrip.total;
   const next = ((modalStrip.at + delta) % total + total) % total;
-  const strip = modalStrip;
-  strip.open(next);
-  if (appRoute()?.subsection === "card" && modalCard?.name) {
-    history.replaceState(history.state, "", "#search/card/" + encodeURIComponent(modalCard.name));
-  }
+  modalStrip.open(next);
 }
 
 /* Стрелки -- на самой картинке, крупные и всегда видные.

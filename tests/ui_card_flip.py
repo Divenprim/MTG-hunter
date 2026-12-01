@@ -136,6 +136,7 @@ with sync_playwright() as pw:
     }""")
     page.wait_for_timeout(900)
     ok(not modal_open(page), "нажатие мимо окна по-прежнему закрывает его")
+    ok("/card/" not in page.url, "после перелистывания адрес вернулся к поиску")
 
     page.evaluate("() => document.querySelectorAll('#search-results .card')[0].click()")
     page.wait_for_timeout(2200)

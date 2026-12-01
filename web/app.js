@@ -676,7 +676,11 @@ function ownedChip(card) {
    останется от прежней -- это честнее, чем прыгать по списку, которого
    человек уже не видит. */
 function openCardFromSearch(card) {
-  appSetRoute("search", "card", card.name);
+  if (appRoute()?.subsection === "card") {
+    history.replaceState(history.state, "", "#search/card/" + encodeURIComponent(card.name));
+  } else {
+    appSetRoute("search", "card", card.name);
+  }
   const at = lastCards.indexOf(card);
   openCard(card, {
     total: lastCards.length,
@@ -1127,11 +1131,6 @@ function renderDeck(deck) {
   currentDeck = deck;
   deckSel = new Set();
   deckLastClicked = null;
-
-  // Collapse the paste box: it has done its job and otherwise eats the screen
-  // the list needs.
-  const paste = $("#panel-deck details.help");
-  if (paste) paste.open = false;
 
   $("#deck-stats").innerHTML = deckStats(deck);
   $("#deck-workbench").hidden = false;

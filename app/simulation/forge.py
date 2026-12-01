@@ -286,6 +286,8 @@ class ForgeEngine(SimulationEngine):
             return True, "test bridge"
         if not self.bridge.is_file():
             return False, "Forge Bridge не установлен"
+        if self.bridge == DEFAULT_BRIDGE and _forge_jar() is None:
+            return False, "В Simulation Pack отсутствует Forge JAR"
         java = _java_command()
         if not java:
             return False, "Java не найдена; установите Simulation Pack"
@@ -326,6 +328,11 @@ class ForgeEngine(SimulationEngine):
             ] if available else [reason]),
         }
         capabilities["update"] = forge_update.status(str(ROOT), storage.data_dir())
+        capabilities["pack_present"] = (
+            self.bridge.is_file() or PORTABLE_JAVA.parent.parent.exists()
+            or (DEFAULT_BRIDGE.parent / "forge").exists()
+            or capabilities["update"]["installed"]
+        )
         return capabilities
 
     def preflight(self, deck: dict[str, Any]) -> dict[str, Any]:

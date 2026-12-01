@@ -1887,9 +1887,11 @@ def simulation_engines() -> dict[str, Any]:
 def simulation_forge_check_update() -> Any:
     """One explicit, read-only check of the official Forge release."""
     try:
-        return {"update": forge_update.check(
+        update = forge_update.check(
             ROOT, storage.data_dir(), forge_update.fetch_latest
-        )}
+        )
+        engine = simulation_manager().get("forge").capabilities()
+        return {"update": update, "engine": engine}
     except Exception as exc:  # Network failure is user-readable, not a server crash.
         return JSONResponse(status_code=502, content={"detail": str(exc)})
 
