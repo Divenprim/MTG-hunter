@@ -542,6 +542,8 @@ class FakeTopdeck:
     на чужой сервер.
     """
 
+    listings = {}
+
     def search(self, names):
         from app.topdeck import Offer, Seller
 
@@ -577,6 +579,10 @@ class FakeTopdeck:
                     url="https://topdeck.ru/forums/topic/99900%d/"
                         % (PEOPLE.index(who) + 1),
                     stamp="2026-10-12", line=line, city=seller.city))
+                self.listings.setdefault(out[-1].url, set()).add(line)
+        from app.main import _seller_topics
+        with _seller_topics.lock:
+            _seller_topics.cache.clear()
         return out
 
     def fetch_page(self, url):
@@ -586,8 +592,15 @@ class FakeTopdeck:
         устройству страница форума, но без имён и ссылок.
         """
         path = os.path.join(ROOT, "tests", "data", "stock-topic.html")
+        from html import escape
+        import re
+
         with open(path, encoding="utf-8") as fh:
-            return fh.read()
+            html = fh.read()
+        lines = sorted(self.listings.get(url, ()))
+        return re.sub(r'(ipsType_richText[^>]*>)',
+                      lambda match: match[0] + "<br>".join(map(escape, lines)) + "<br>",
+                      html, count=1) if lines else html
 
 
 def main() -> int:

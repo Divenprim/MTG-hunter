@@ -24,7 +24,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.messages import GREETING, draft_for_lot, drafts_for_plan  # noqa: E402
+from app.messages import GREETING, SellerTopics, draft_for_lot, drafts_for_plan  # noqa: E402
 
 # В первой строке цены нет -- значит её дописывают; во второй есть -- значит
 # строку не трогают. На этой паре и держится всё поведение.
@@ -187,6 +187,50 @@ class TestDraftsForPlan(unittest.TestCase):
 
     def test_empty_plan_yields_no_drafts(self):
         self.assertEqual(drafts_for_plan({"lots": []}), [])
+
+    def test_reads_full_author_line_and_never_uses_the_table_price(self):
+        url = "https://topdeck.ru/forums/topic/123/"
+        row = item("Lightning Bolt", 2, 777, "4 Lightning Bolt CLB (NM)")
+        row["offer"]["url"] = url
+        pages = []
+
+        def fetch(topic):
+            pages.append(topic)
+            return ('<div class="ipsType_richText"><table><tr><td>4 Lightning Bolt</td>'
+                    '<td>CLB (NM)</td><td>— 145 &#8381;</td></tr></table></div>'
+                    '<div class="ipsItemControls">')
+
+        resolver = SellerTopics()
+        plan = {"lots": [lot([row])]}
+        for _ in range(2):
+            draft = drafts_for_plan(plan, source=lambda offer: resolver.line(offer, fetch))[0]
+            self.assertIn("2 Lightning Bolt CLB (NM) — 145 ₽", draft["message"])
+            self.assertNotIn("777", draft["message"])
+            self.assertEqual(draft["unverified"], [])
+            self.assertEqual(draft["updated_from_topic"], ["Lightning Bolt"])
+        self.assertEqual(pages, [url])
+
+    def test_ambiguous_source_rows_are_not_quoted(self):
+        row = item("Lightning Bolt", 1, 145, "4 Lightning Bolt CLB (NM)")
+        row["offer"]["url"] = "https://topdeck.ru/forums/topic/123/"
+        html = ('<div class="ipsType_richText">4 Lightning Bolt CLB (NM) - 145<br>'
+                '4 Lightning Bolt CLB (NM) - 200</div><div class="ipsItemControls">')
+        resolver = SellerTopics()
+        draft = drafts_for_plan({"lots": [lot([row])]},
+                                source=lambda offer: resolver.line(offer, lambda _: html))[0]
+        self.assertEqual(draft["message"], "")
+        self.assertEqual(draft["unverified"][0]["name"], "Lightning Bolt")
+
+    def test_selects_current_source_price_when_the_same_printing_changed(self):
+        row = item("Mountain", 1, 10, "1 Mountain (WHO, #202, EN) - 10")
+        row["offer"]["url"] = "https://topdeck.ru/forums/topic/123/"
+        html = ('<div class="ipsType_richText">2 Mountain (WHO, #203, EN) - 21<br>'
+                '3 Mountain (WHO, #202, EN) - 23</div><div class="ipsItemControls">')
+        resolver = SellerTopics()
+        draft = drafts_for_plan({"lots": [lot([row])]},
+                                source=lambda offer: resolver.line(offer, lambda _: html))[0]
+        self.assertIn("1 Mountain (WHO, #202, EN) - 23", draft["message"])
+        self.assertEqual(draft["updated_from_topic"], ["Mountain"])
 
 
 if __name__ == "__main__":

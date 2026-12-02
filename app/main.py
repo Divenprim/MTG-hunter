@@ -47,7 +47,7 @@ from .hunt import (
     compute_wants,
 )
 from .lineparse import ParsedLine, SetIndex, parse_line
-from .messages import drafts_for_plan
+from .messages import SellerTopics, drafts_for_plan
 from .simulation import (
     SimulationRequest, default_jobs as simulation_jobs,
     default_history as simulation_history, default_manager as simulation_manager,
@@ -67,9 +67,10 @@ COLLECTION_PATH = os.path.join(DATA_DIR, "collection.json")
 # настройки прямо в рабочую копию.
 SETTINGS_PATH = os.path.join(storage.data_dir(), "settings.json")
 
-app = FastAPI(title="MTG Hunter", version="1.42.0")
+app = FastAPI(title="MTG Hunter", version="1.42.1")
 _forge_installer = ForgeInstaller(ROOT, lambda: simulation_manager().get("forge").capabilities())
 _banlists = banlists.BanLists()
+_seller_topics = SellerTopics()
 
 _db: CardDB | None = None
 _sets: SetIndex | None = None
@@ -3681,7 +3682,7 @@ def _agent_result(
         "source": source,
         "wants": answer.get("wants") or [],
         "plan": plan,
-        "seller_messages": drafts_for_plan(plan, message_template),
+        "seller_messages": _seller_drafts(plan, message_template),
         "shop_orders": shops.orders_for_plan(plan),
         "warnings": warnings,
         "review_required": True,
@@ -4382,11 +4383,16 @@ def cooccur_pairs(card: str, commander: str = "", deck_id: str = "",
 @app.post("/api/messages")
 def messages(payload: MessagesIn) -> dict[str, Any]:
     return {
-        "drafts": drafts_for_plan(payload.plan, payload.template),
+        "drafts": _seller_drafts(payload.plan, payload.template),
         # A shop is not sent a private message: its lot becomes an order on its
         # own site, prepared up to the point where the user presses "buy".
         "orders": shops.orders_for_plan(payload.plan),
     }
+
+
+def _seller_drafts(plan: dict[str, Any], template: str) -> list[dict[str, Any]]:
+    client = TopdeckClient(delay=0, timeout=6)
+    return drafts_for_plan(plan, template, lambda offer: _seller_topics.line(offer, client.fetch_page))
 
 
 class ShopOrderIn(BaseModel):

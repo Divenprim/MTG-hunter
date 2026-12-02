@@ -46,7 +46,21 @@ topdeck themselves, so nothing goes out under their name without them.
 from __future__ import annotations
 
 import re
-from typing import Any
+import threading
+import time
+import unicodedata
+from html import unescape
+from typing import Any, Callable
+from urllib.parse import urlsplit
+
+from .stock import stock_lines
+from .topdeck import BASE, TopdeckError
+
+_TOPIC_PATH = re.compile(r"^/forums/topic/(\d+)(?:-[^/]+)?/?$")
+_AMOUNT = re.compile(
+    r"(?<![\w/#№.–—-])(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d{1,2})?"
+    r"(?:\s*(?:₽|руб(?:лей|\.)?|р\.?|rub)(?!\w))?(?![\w/–—-]|[.,]\d)", re.I,
+)
 
 GREETING = "Добрый день!"
 
@@ -71,9 +85,8 @@ TEMPLATES = {
 def _quote_line(line: str) -> str:
     """The seller's line, cleaned of the HTML some shops embed but otherwise
     untouched -- including their spacing quirks collapsed to single spaces."""
-    text = re.sub(r"<[^>]*>", "", line or "")
-    text = text.replace("\xa0", " ").replace("\t", " ")
-    return " ".join(text.split())
+    text = re.sub(r"</(?:div|p|td|th)\s*>|<br\b[^>]*>", " ", line or "", flags=re.I)
+    return " ".join(unescape(re.sub(r"<[^>]*>", "", text)).split())
 
 
 # Количество, которым продавец начал свою строку: «11 Burgeoning»,
@@ -86,7 +99,88 @@ def _quote_line(line: str) -> str:
 LEADING_COUNT = re.compile(r"^(\d{1,2})\s*(?:[xх×]\s*|шт\.?\s*)?(?=\D)")
 
 
-def _item_line(item: dict[str, Any]) -> str:
+def _key(line: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", line).casefold().split())
+
+
+def _body(line: str) -> str:
+    return LEADING_COUNT.sub("", line, count=1)
+
+
+def _without_tail_price(line: str) -> str:
+    for match in _AMOUNT.finditer(line):
+        prefix = line[:match.start()].rstrip()
+        if match.end() == len(line) and prefix and not prefix.endswith(("#", "№", "/")):
+            return prefix.rstrip(" -—–:=\t")
+    return line
+
+
+def _find_source(listing: str, lines: list[str]) -> str | None:
+    hint = _key(_quote_line(listing))
+    if not hint:
+        return None
+    keyed = {_key(line): line for line in lines}
+    if hint in keyed:
+        return keyed[hint]
+    target = _key(_body(hint))
+    matches = {line for key, line in keyed.items() if _key(_body(key)) == target}
+    if not matches:
+        target_no_price = _without_tail_price(target)
+        first_word = target.split()[0]
+        for key, line in keyed.items():
+            body = _body(key)
+            if first_word not in body.split():
+                continue
+            if target_no_price != target and _without_tail_price(body) == target_no_price:
+                matches.add(line)
+                continue
+            for match in _AMOUNT.finditer(body):
+                before = body[:match.start()].rstrip()
+                if before.endswith(("#", "№", "/")):
+                    continue
+                without_amount = before.rstrip(" -—–:=\t") + " " + body[match.end():]
+                if _key(without_amount) == target:
+                    matches.add(line)
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+class SellerTopics:
+    """Fetch each public sale topic once and keep it briefly for replans."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.cache: dict[str, tuple[float, list[str]]] = {}
+        self.next_request = 0.0
+
+    def line(self, offer: dict[str, Any], fetch: Callable[[str], str]) -> str | None:
+        try:
+            url = urlsplit(str(offer.get("url") or ""))
+        except ValueError:
+            return None
+        match = _TOPIC_PATH.fullmatch(url.path)
+        if url.scheme != "https" or url.netloc != "topdeck.ru" or not match:
+            return None
+        topic = BASE + "/forums/topic/" + match.group(1) + "/"
+        with self.lock:
+            now = time.monotonic()
+            cached = self.cache.get(topic)
+            if cached and cached[0] > now:
+                lines = cached[1]
+            else:
+                if self.next_request > now:
+                    time.sleep(self.next_request - now)
+                self.next_request = time.monotonic() + 1.5
+                try:
+                    lines = stock_lines(fetch(topic))
+                except (OSError, ValueError, TopdeckError):
+                    lines = []
+                if len(self.cache) >= 64:
+                    self.cache.pop(next(iter(self.cache)))
+                self.cache[topic] = (time.monotonic() + (300 if lines else 30), lines)
+        return _find_source(offer.get("line", ""), lines)
+
+
+def _item_line(item: dict[str, Any], source_line: str | None = None) -> str:
     """One line of the request: the count, then the seller's own text.
 
     The count comes first because that is what the line is for -- how many
@@ -95,24 +189,27 @@ def _item_line(item: dict[str, Any]) -> str:
     their own price in their own words.
     """
     offer = item.get("offer") or {}
-    quoted = _quote_line(offer.get("line", ""))
+    quoted = source_line.strip() if source_line is not None else _quote_line(offer.get("line", ""))
     want_qty = int(item.get("quantity") or 0) or 1
     if not quoted:
         # No line from the seller: fall back to the plain name, which is all we
         # honestly have -- still with the count in front.
         return "%d %s" % (want_qty, item.get("want", ""))
 
-    return "%d %s" % (want_qty, LEADING_COUNT.sub("", quoted, count=1))
+    return "%d %s" % (want_qty, _body(quoted))
 
 
-def draft_for_lot(lot: dict[str, Any], template: str = "ru_polite") -> str:
+def draft_for_lot(lot: dict[str, Any], template: str = "ru_polite",
+                  source_lines: list[str | None] | None = None) -> str:
     tpl = TEMPLATES.get(template, TEMPLATES["ru_polite"])
     blocks: list[str] = [GREETING]
 
     if tpl["intro"]:
         blocks.append(tpl["intro"])
 
-    listing = [_item_line(item) for item in lot.get("items", [])]
+    items = lot.get("items", [])
+    listing = ([_item_line(item) for item in items] if source_lines is None else
+               [_item_line(item, line) for item, line in zip(items, source_lines) if line is not None])
     listing = [l for l in listing if l]
     if listing:
         blocks.append("\n".join(listing))
@@ -124,9 +221,23 @@ def draft_for_lot(lot: dict[str, Any], template: str = "ru_polite") -> str:
     return "\n\n".join(blocks)
 
 
-def drafts_for_plan(plan: dict[str, Any], template: str = "ru_polite") -> list[dict[str, Any]]:
+def drafts_for_plan(plan: dict[str, Any], template: str = "ru_polite",
+                    source: Callable[[dict[str, Any]], str | None] | None = None) -> list[dict[str, Any]]:
     out = []
     for lot in plan.get("lots", []):
+        source_lines = None
+        unverified = []
+        updated = []
+        if source is not None and lot["seller_kind"] == "user":
+            source_lines = []
+            for item in lot.get("items", []):
+                offer = item.get("offer") or {}
+                line = source(offer)
+                source_lines.append(line)
+                if line is None:
+                    unverified.append({"name": item["want"], "url": offer.get("url")})
+                elif _key(_body(line)) != _key(_body(_quote_line(offer.get("line", "")))):
+                    updated.append(item["want"])
         out.append(
             {
                 "seller_name": lot["seller_name"],
@@ -134,7 +245,10 @@ def drafts_for_plan(plan: dict[str, Any], template: str = "ru_polite") -> list[d
                 "seller_url": lot.get("seller_url"),
                 "seller_city": lot.get("seller_city"),
                 "total": lot["total"],
-                "message": draft_for_lot(lot, template),
+                "message": ("" if source_lines is not None and not any(source_lines) else
+                            draft_for_lot(lot, template, source_lines)),
+                "unverified": unverified,
+                "updated_from_topic": updated,
                 # Shops take orders on their own site, not by forum PM.
                 "delivery": "site" if lot["seller_kind"] == "shop" else "pm",
             }

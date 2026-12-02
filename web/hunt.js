@@ -416,6 +416,8 @@ function shopOrderBox(order, lot, index) {
 
 function lotBlock(lot, index) {
   const isShop = lot.seller_kind === "shop";
+  const missing = lot.message_unverified || [];
+  const updated = lot.message_updated || [];
   const sellerLabel = lot.seller_url
     ? '<a href="' + esc(lot.seller_url) + '" target="_blank" rel="noopener">' + esc(lot.seller_name) + "</a>"
     : esc(lot.seller_name);
@@ -432,6 +434,10 @@ function lotBlock(lot, index) {
       lot.items.map(offerRow).join("") +
       (isShop ? shopOrderBox(lot.order, lot, index) : "") +
       '<div class="msgbox"' + (isShop ? " hidden" : "") + ">" +
+        (missing.length ? '<p class="meta">Нет подтверждённой строки в теме продавца: ' +
+          esc([...new Set(missing.map((item) => item.name))].join(", ")) + ".</p>" : "") +
+        (updated.length ? '<p class="meta">Строки в теме отличаются от выдачи. Сверьте сумму: ' +
+          esc([...new Set(updated)].join(", ")) + ".</p>" : "") +
         // Editable: it is your message. Edits survive a re-plan for as long as
         // this seller stays in it.
         '<textarea data-seller="' + esc(lot.seller_name) + '">' + esc(lot.message || "") + "</textarea>" +
@@ -1079,6 +1085,8 @@ async function renderHuntResult(r, opts) {
   plan.lots.forEach((lot) => { lot.order = orders[lot.seller_name] || null; });
   plan.lots.forEach((lot, i) => {
     const fresh = drafts[i] ? drafts[i].message : "";
+    lot.message_unverified = drafts[i]?.unverified || [];
+    lot.message_updated = drafts[i]?.updated_from_topic || [];
     // A message the user rewrote is theirs; a re-plan must not silently
     // overwrite it while that seller is still in the plan.
     if (editedMessages.has(lot.seller_name)) {
@@ -1354,6 +1362,7 @@ $("#hunt-plan").addEventListener("click", async (ev) => {
 
   if (ev.target.classList.contains("copy-msg")) {
     const box = ev.target.closest(".msgbox").querySelector("textarea");
+    if (!box.value.trim()) return toast("Черновик пуст: строки в теме продавца не подтверждены", true);
     copyText(box.value, "Сообщение скопировано");
     return;
   }
@@ -1484,6 +1493,8 @@ $("#hunt-plan").addEventListener("input", (ev) => {
   const lot = (lastPlan && lastPlan.lots || []).find((l) => l.seller_name === seller);
   if (lot && ev.target.value === (lot.message_fresh || "")) {
     editedMessages.delete(seller);
+    lot.message = ev.target.value;
+    lot.message_edited = false;
     return;
   }
   editedMessages.set(seller, ev.target.value);
@@ -1492,10 +1503,10 @@ $("#hunt-plan").addEventListener("input", (ev) => {
 
 $("#hunt-copy-all").addEventListener("click", () => {
   if (!lastPlan) return;
-  const text = lastPlan.lots.map((lot) =>
-    "=== " + lot.seller_name + " (" + (lot.seller_kind === "shop" ? "магазин" : "частный") +
-    ", " + lot.total + " руб.) ===\n" + lot.message).join("\n\n");
-  copyText(text, "Все сообщения скопированы");
+  const text = lastPlan.lots.filter((lot) => lot.seller_kind !== "shop" && lot.message?.trim()).map((lot) =>
+    "=== " + lot.seller_name + " ===\n" + lot.message).join("\n\n");
+  if (text) copyText(text, "Все сообщения скопированы");
+  else toast("Нет готовых сообщений для копирования", true);
 });
 
 $("#hunt-export").addEventListener("click", () => {

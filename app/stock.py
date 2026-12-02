@@ -33,6 +33,7 @@ Rainforest 2800 zen rus». Обычный разбор строки, рассч�
 
 from __future__ import annotations
 
+from html import unescape
 import re
 from typing import Any, Iterable
 
@@ -89,8 +90,9 @@ def post_text(html: str) -> str:
     start = opened + 1 if opened > start else start
     end = html.find(POST_END, start)
     chunk = html[start:end if end > start else len(html)]
-    chunk = re.sub(r"<br\s*/?>", "\n", chunk, flags=re.I)
+    chunk = re.sub(r"<br\b[^>]*>", "\n", chunk, flags=re.I)
     chunk = re.sub(r"</(?:p|div|li|tr)\s*>", "\n", chunk, flags=re.I)
+    chunk = re.sub(r"</(?:td|th)\s*>", " ", chunk, flags=re.I)
     chunk = re.sub(r"<[^>]+>", "", chunk)
     # Хвост начатого, но не закрытого тега. Кусок режется по признаку
     # начала панели под сообщением, и этот признак лежит ВНУТРИ тега: в
@@ -98,9 +100,7 @@ def post_text(html: str) -> str:
     # это давало ровно одну мусорную строку в каждой -- она шла в счётчик
     # «строк в складе» и в поиск совпадений наравне с объявлениями.
     chunk = re.sub(r"<[^>]*$", "", chunk)
-    return (chunk.replace("&nbsp;", " ").replace("&amp;", "&")
-            .replace("&quot;", '"').replace("&#39;", "'")
-            .replace("&lt;", "<").replace("&gt;", ">"))
+    return unescape(chunk).replace("\xa0", " ")
 
 
 def stock_lines(html: str) -> list[str]:

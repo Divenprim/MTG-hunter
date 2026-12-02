@@ -16,6 +16,14 @@ from typing import Any
 # Newest first. Only user-visible changes: a refactor is not news.
 NOTES: list[dict[str, Any]] = [
     {
+        "version": "1.42.1",
+        "title": "Сообщения продавцам берутся из торговых тем",
+        "lines": [
+            "Черновики цитируют строки из объявления. Если строка в теме "
+            "отличается от выдачи, это отмечается рядом с черновиком.",
+        ],
+    },
+    {
         "version": "1.42.0",
         "title": "Бан-листы форматов и диагностика комбо",
         "lines": [

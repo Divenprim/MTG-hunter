@@ -70,7 +70,8 @@ class TestAgentResult(unittest.TestCase):
         }
 
     def test_compact_by_default_and_drafts_message(self):
-        result = main._agent_result(self.answer)
+        with patch.object(main._seller_topics, "line", return_value="4 Lightning Bolt NM — 100"):
+            result = main._agent_result(self.answer)
         self.assertNotIn("candidates", result)
         self.assertEqual(result["seller_messages"][0]["delivery"], "pm")
         self.assertIn("1 Lightning Bolt NM", result["seller_messages"][0]["message"])
